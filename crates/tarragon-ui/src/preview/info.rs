@@ -9,6 +9,7 @@ use egui::{
 };
 
 use super::{Meta, PreviewEvent};
+use crate::popup::paint_focus_ring;
 use crate::{fonts, tokens, widgets};
 
 /// The height of the row and of both buttons, in points.
@@ -85,7 +86,9 @@ fn show_caret(ui: &mut Ui, open: &OpenButton, events: &mut Vec<PreviewEvent>) {
     ));
     Popup::menu(&response).show(|ui| {
         for (index, choice) in open.choices.iter().enumerate() {
-            if ui.button(choice).clicked() {
+            let row = ui.button(choice);
+            paint_focus_ring(ui, &row, CornerRadius::same(tokens::RADIUS_L));
+            if row.clicked() {
                 events.push(PreviewEvent::OpenWith(index));
             }
         }

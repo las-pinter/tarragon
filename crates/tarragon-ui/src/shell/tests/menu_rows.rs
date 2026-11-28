@@ -8,12 +8,14 @@ use crate::shell::tests::leaf_rect;
 use crate::theme::apply_theme;
 use crate::{Shell, test_support, tokens};
 
-/// What one frame painted: texts with their colour, fills, and tick lines.
+/// What one frame painted: texts with their colour, fills, tick lines, and
+/// coral focus rings.
 #[derive(Default)]
 struct Painted {
     texts: Vec<(String, Rect, Color32)>,
     fills: Vec<(Rect, Color32)>,
     ticks: Vec<Rect>,
+    rings: Vec<Rect>,
 }
 
 impl Painted {
@@ -32,7 +34,12 @@ impl Painted {
                 let rect = t.galley.rect.translate(t.pos.to_vec2());
                 self.texts.push((t.galley.job.text.clone(), rect, color));
             }
-            Shape::Rect(r) => self.fills.push((r.rect, r.fill)),
+            Shape::Rect(r) => {
+                self.fills.push((r.rect, r.fill));
+                if r.stroke == egui::Stroke::new(tokens::FOCUS_RING_WIDTH, tokens::CORAL_STRONG) {
+                    self.rings.push(r.rect);
+                }
+            }
             Shape::Path(p) if p.stroke.color == ColorMode::Solid(tokens::AMBER_ACCENT) => {
                 self.ticks.push(Rect::from_points(&p.points));
             }
@@ -63,6 +70,12 @@ impl Painted {
         self.fills
             .iter()
             .any(|(fill, c)| *c == color && fill.contains_rect(rect))
+    }
+
+    /// Whether a coral ring sits around the text `want`.
+    fn ring_over(&self, want: &str) -> bool {
+        let (rect, _) = self.text(want);
+        self.rings.iter().any(|ring| ring.contains_rect(rect))
     }
 
     /// Whether a tick sits left of the text `want`, on its row.
@@ -170,4 +183,32 @@ fn a_hovered_tab_menu_row_takes_the_coral_deep_fill() {
     let painted = frame(&ctx, &mut shell, vec![Event::PointerMoved(at)]);
     assert!(painted.lit("Hide panel"), "Hide panel is not lit");
     assert!(!painted.lit("Reset Window Layout"));
+}
+
+#[test]
+fn tab_gives_a_file_row_the_focus_and_the_ring() {
+    let ctx = themed();
+    let mut shell = Shell::new();
+    frame(&ctx, &mut shell, vec![]);
+    let bar = frame(&ctx, &mut shell, vec![]);
+    frame(
+        &ctx,
+        &mut shell,
+        test_support::click(bar.text("File").0.center()),
+    );
+    let idle = frame(&ctx, &mut shell, vec![]);
+    assert!(!idle.ring_over("Open Folder..."), "a ring before Tab");
+    let tab = || Event::Key {
+        key: egui::Key::Tab,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    // egui walks the menu button and the popup's own move target first.
+    let ringed = (0..5).any(|_| {
+        let painted = frame(&ctx, &mut shell, vec![tab()]);
+        painted.ring_over("Open Folder...") || painted.ring_over("Quit")
+    });
+    assert!(ringed, "no menu row took the ring after Tab");
 }

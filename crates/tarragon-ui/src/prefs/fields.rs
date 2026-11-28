@@ -7,6 +7,7 @@ use egui::{
 };
 
 use super::draft::Draft;
+use crate::popup::paint_focus_ring;
 use crate::{tokens, widgets};
 
 /// The height of a text or choice field, in points.
@@ -84,7 +85,8 @@ pub(super) fn choice(ui: &mut Ui, id: &str, label: &str, current: &mut String, c
                 .width(width)
                 .show_ui(ui, |ui| {
                     for &choice in choices {
-                        ui.selectable_value(current, choice.to_owned(), choice);
+                        let option = ui.selectable_value(current, choice.to_owned(), choice);
+                        paint_focus_ring(ui, &option, CornerRadius::same(tokens::RADIUS_L));
                     }
                 });
         });

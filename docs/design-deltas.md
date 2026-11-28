@@ -1062,7 +1062,9 @@ names a section holds its detail there.
   bar. The rows of these menus and of the panel title menu are drawn like the
   page's context menu rows, with the `#4a1b0c` hover fill and the `#f0997b`
   text, because the hover step is the menu fill itself. The View menu marks
-  each shown panel with the amber tick of the Tags menu.
+  each shown panel with the amber tick of the Tags menu. A menu row with the
+  keyboard focus takes the coral focus ring, as the other painted controls
+  do; the pages draw no focus state.
 - The preview colour bars all have the same width, because no colour share is
   stored. See "Preview colour bars".
 - The grid context menu keeps the app's items and keys. The page's "Open

@@ -9,6 +9,7 @@ use egui::{
 
 use super::paint::{ICON_SIZE, icon_origin, paint_star};
 use super::row::{ROW_HEIGHT, ROW_PAD, paint_name, row_colors, row_id};
+use crate::popup::paint_focus_ring;
 use crate::tokens;
 
 /// Row height, in points: the height of a tree row.
@@ -78,7 +79,9 @@ pub fn show_favorite_row(
     }
     let mut removed = false;
     body.context_menu(|ui| {
-        if ui.button(REMOVE_TEXT).clicked() {
+        let row = ui.button(REMOVE_TEXT);
+        paint_focus_ring(ui, &row, CornerRadius::same(tokens::RADIUS_L));
+        if row.clicked() {
             removed = true;
             ui.close();
         }

@@ -2,7 +2,7 @@
 
 use egui::{
     Align2, Color32, CornerRadius, CursorIcon, FontId, Frame, Margin, Pos2, Rect, Response, Sense,
-    Stroke, Ui, WidgetInfo, WidgetType, vec2,
+    Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, vec2,
 };
 
 use crate::theme::points;
@@ -38,18 +38,33 @@ pub(crate) fn menu_frame() -> Frame {
         .inner_margin(Margin::same(points(tokens::MENU_PADDING)))
 }
 
-/// Allocate one menu row `width` wide and paint its hover fill. Give the row
-/// rect, its response, and the text color for its state.
+/// Paint the coral keyboard focus ring around `response` with `radius`.
+pub(crate) fn paint_focus_ring(ui: &Ui, response: &Response, radius: CornerRadius) {
+    if response.has_focus() {
+        let ring = Stroke::new(tokens::FOCUS_RING_WIDTH, tokens::CORAL_STRONG);
+        ui.painter()
+            .rect_stroke(response.rect, radius, ring, StrokeKind::Inside);
+    }
+}
+
+/// Allocate one menu row `width` wide and paint its hover fill and keyboard
+/// focus ring. Give the row rect, its response, and the text color for its
+/// state.
 pub(crate) fn row_frame(ui: &mut Ui, width: f32) -> (Rect, Response, Color32) {
     let (rect, response) =
         ui.allocate_exact_size(vec2(width, tokens::MENU_ROW_HEIGHT), Sense::click());
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    if !response.hovered() {
-        return (rect, response, tokens::TEXT_PRIMARY);
-    }
     let radius = CornerRadius::same(tokens::RADIUS_M);
-    ui.painter().rect_filled(rect, radius, tokens::CORAL_DARK);
-    (rect, response, tokens::CORAL_STRONG)
+    if response.hovered() {
+        ui.painter().rect_filled(rect, radius, tokens::CORAL_DARK);
+    }
+    paint_focus_ring(ui, &response, radius);
+    let color = if response.hovered() {
+        tokens::CORAL_STRONG
+    } else {
+        tokens::TEXT_PRIMARY
+    };
+    (rect, response, color)
 }
 
 /// The width of `text` in the menu font.
@@ -130,3 +145,6 @@ impl Rows {
         response.clicked()
     }
 }
+
+#[cfg(test)]
+mod tests;

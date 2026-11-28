@@ -37,12 +37,12 @@ struct Frame {
     avail: f32,
 }
 
-/// Run one frame with the rows as salt 0, 1, and so on, and no counts.
+/// Run one frame with the rows as row indexes 0, 1, and so on, and no counts.
 fn frame(ctx: &Context, raw: RawInput, rows: &[TreeRow], selected: bool) -> Frame {
     frame_counted(ctx, raw, rows, selected, None)
 }
 
-/// Run one frame with the rows as salt 0, 1, and so on, each with `count`.
+/// Run one frame with the rows as row indexes 0, 1, and so on, each with `count`.
 fn frame_counted(
     ctx: &Context,
     raw: RawInput,

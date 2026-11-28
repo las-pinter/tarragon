@@ -56,8 +56,8 @@ pub enum FavoriteAction {
 /// `DragStarted` and `Dropped` win over `Open`. A `Dropped` in the same frame
 /// as `DragStarted` is lost; the panel's lost-release guard ends that drag.
 ///
-/// The `salt` must be unique per row within the list. Favorites use the same
-/// `row_id` scheme as the tree row, so two lists in one ui need their own
+/// The `row_index` must be unique per row within the list. Favorites use the
+/// same `row_id` scheme as the tree row, so two lists in one ui need their own
 /// `push_id`.
 pub fn show_favorite_row(
     ui: &mut Ui,
@@ -65,14 +65,14 @@ pub fn show_favorite_row(
     selected: bool,
     missing: bool,
     lifted: bool,
-    salt: usize,
+    row_index: usize,
     shift: f32,
 ) -> (FavoriteAction, Rect) {
     let (outer, _) =
         ui.allocate_exact_size(vec2(ui.available_width(), FAVORITE_HEIGHT), Sense::hover());
     let home = outer.shrink2(vec2(MARGIN, 0.0));
     let rect = home.translate(vec2(0.0, shift));
-    let id = row_id(ui, salt);
+    let id = row_id(ui, row_index);
     let body = ui.interact(rect, id, Sense::click_and_drag());
     if body.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);

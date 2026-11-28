@@ -1,0 +1,82 @@
+//! Tests for the undo history.
+
+use super::Document;
+use crate::model::{Canvas, Ink, Item, ItemKind, Transform};
+
+/// Append a sticky note named `text`.
+fn push(canvas: &mut Canvas, text: &str) {
+    canvas.items.push(Item {
+        transform: Transform::new([0.0, 0.0], [10.0, 10.0]),
+        locked: false,
+        kind: ItemKind::Sticky {
+            text: text.to_owned(),
+            ink: Ink {
+                rgba: [0, 0, 0, 255],
+            },
+        },
+    });
+}
+
+/// The text of the one note in `canvas`.
+fn note(canvas: &Canvas) -> &str {
+    match &canvas.items[0].kind {
+        ItemKind::Sticky { text, .. } => text,
+        other => panic!("not a note: {other:?}"),
+    }
+}
+
+#[test]
+fn a_fresh_document_has_no_undo_or_redo() {
+    let mut doc = Document::new(Canvas::default());
+    assert!(!doc.can_undo());
+    assert!(!doc.can_redo());
+    assert!(!doc.undo());
+    assert!(!doc.redo());
+}
+
+#[test]
+fn the_oldest_step_falls_off_after_one_hundred_edits() {
+    let mut doc = Document::new(Canvas::default());
+    for index in 0..=Document::UNDO_LIMIT {
+        doc.edit(|canvas| push(canvas, &index.to_string()));
+    }
+    assert_eq!(doc.canvas().items.len(), Document::UNDO_LIMIT + 1);
+
+    let mut undone = 0;
+    while doc.undo() {
+        undone += 1;
+    }
+    assert_eq!(undone, Document::UNDO_LIMIT);
+    // The state before the first edit fell off; the oldest kept state is
+    // after that edit, with one note.
+    assert_eq!(doc.canvas().items.len(), 1);
+    assert_eq!(note(doc.canvas()), "0");
+}
+
+#[test]
+fn a_new_edit_after_undo_clears_redo() {
+    let mut doc = Document::new(Canvas::default());
+    doc.edit(|canvas| push(canvas, "a"));
+    doc.edit(|canvas| push(canvas, "b"));
+    assert!(doc.undo());
+    assert!(doc.can_redo());
+
+    doc.edit(|canvas| push(canvas, "c"));
+    assert!(!doc.can_redo());
+    assert!(!doc.redo());
+}
+
+#[test]
+fn undo_then_redo_restores_the_same_canvas() {
+    let mut doc = Document::new(Canvas::default());
+    doc.edit(|canvas| push(canvas, "a"));
+    doc.edit(|canvas| push(canvas, "b"));
+    let after_two = doc.canvas().clone();
+
+    assert!(doc.undo());
+    assert!(doc.undo());
+    assert_eq!(doc.canvas(), &Canvas::default());
+    assert!(doc.redo());
+    assert!(doc.redo());
+    assert_eq!(doc.canvas(), &after_two);
+}

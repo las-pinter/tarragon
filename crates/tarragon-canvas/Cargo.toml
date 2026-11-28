@@ -1,0 +1,18 @@
+[package]
+name = "tarragon-canvas"
+description = "Canvas document model, `.tcanvas` format, and atomic save."
+version.workspace = true
+edition.workspace = true
+publish = false
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tarragon-core.workspace = true
+
+[lints]
+workspace = true

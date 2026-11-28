@@ -2765,6 +2765,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tarragon-canvas"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tarragon-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "tarragon-core"
 version = "0.4.0"
 dependencies = [

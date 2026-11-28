@@ -1,16 +1,21 @@
 //! The canvas document model and its `.tcanvas` file format.
 //!
-//! This crate holds the data: items, transforms, the undo history, the JSON
-//! format, and the atomic save. It has no GUI dependency; the view and the
-//! wiring live in `tarragon-ui` and `tarragon-app`.
+//! This crate holds the data: items, transforms, the undo history, the board
+//! geometry, the JSON format, and the atomic save. It has no GUI dependency;
+//! the view and the wiring live in `tarragon-ui` and `tarragon-app`.
 
 mod file;
+mod geometry;
 mod history;
 mod model;
 
 use std::path::PathBuf;
 
 pub use file::{FORMAT_VERSION, load, save};
+pub use geometry::{
+    DROP_CELL_HEIGHT, DROP_GAP, Handle, MIN_CROP, MIN_SIZE, Placement, ROTATION_SNAP, clamp_crop,
+    drop_grid, snap_rotation,
+};
 pub use history::Document;
 pub use model::{Canvas, Crop, ImageSource, Ink, Item, ItemKind, TextSize, Transform};
 

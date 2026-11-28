@@ -1,6 +1,6 @@
 [package]
 name = "tarragon-canvas"
-description = "Canvas document model, `.tcanvas` format, and atomic save."
+description = "Canvas document model, board geometry, `.tcanvas` format, and atomic save."
 version.workspace = true
 edition.workspace = true
 publish = false

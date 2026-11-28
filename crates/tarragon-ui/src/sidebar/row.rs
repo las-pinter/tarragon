@@ -33,9 +33,9 @@ pub enum RowAction {
 
 /// The id of a row, scoped to the ui; two lists in one ui need their own `push_id`.
 ///
-/// The caller's `salt` keeps it unique when a path shows twice.
-pub(super) fn row_id(ui: &Ui, salt: usize) -> Id {
-    ui.id().with(("tarragon-sidebar-row", salt))
+/// The caller's `row_index` keeps it unique when a path shows twice.
+pub(super) fn row_id(ui: &Ui, row_index: usize) -> Id {
+    ui.id().with(("tarragon-sidebar-row", row_index))
 }
 
 /// Draw one row at the full width and report the action.
@@ -53,10 +53,10 @@ pub fn show_tree_row(
     row: &TreeRow,
     selected: bool,
     count: Option<u32>,
-    salt: usize,
+    row_index: usize,
 ) -> RowAction {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
-    let id = row_id(ui, salt);
+    let id = row_id(ui, row_index);
     let body = ui.interact(rect, id, Sense::click());
     #[expect(
         clippy::cast_precision_loss,

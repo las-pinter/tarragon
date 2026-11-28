@@ -22,13 +22,13 @@ struct Frame {
     rects: Vec<egui::Rect>,
 }
 
-/// Run one frame with the rows as salt 0, 1, and so on.
+/// Run one frame with the rows as row indexes 0, 1, and so on.
 fn frame(ctx: &Context, raw: RawInput, count: usize, selected: bool, missing: bool) -> Frame {
     let (mut actions, mut rects) = (Vec::new(), Vec::new());
     let output = ctx.run_ui(raw, |ui| {
-        for salt in 0..count {
-            actions.push(show_favorite_row(ui, "same", selected, missing, false, salt, 0.0).0);
-            rects.push(ctx.read_response(row_id(ui, salt)).expect("row").rect);
+        for index in 0..count {
+            actions.push(show_favorite_row(ui, "same", selected, missing, false, index, 0.0).0);
+            rects.push(ctx.read_response(row_id(ui, index)).expect("row").rect);
         }
     });
     let shapes = output

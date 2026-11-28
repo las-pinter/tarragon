@@ -32,7 +32,7 @@ const ADD_ICON_GAP: f32 = 8.0;
 const PLUS_SIZE: f32 = 16.0;
 /// The plus stroke width, in points.
 const PLUS_STROKE: f32 = 1.6;
-/// The id salt of the add action, so a test can focus it.
+/// The id of the add action, so a test can focus it.
 pub(super) const ADD_ID: &str = "tarragon-sidebar-add";
 /// The text of the add action.
 pub const ADD_TEXT: &str = "Add current folder";

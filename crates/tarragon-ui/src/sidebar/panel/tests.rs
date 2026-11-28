@@ -148,7 +148,7 @@ fn a_tree_row_click_navigates_once() {
 }
 
 #[test]
-fn salt_0_rows_in_both_lists_act_alone() {
+fn row_index_0_rows_in_both_lists_act_alone() {
     let mut sidebar = panel();
     let events = events_after(&mut sidebar, "r");
     assert_eq!(events, [SidebarEvent::Navigate(PathBuf::from("/r"))]);

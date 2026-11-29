@@ -124,16 +124,40 @@ fn check_finite(canvas: &Canvas) -> Result<(), CanvasError> {
     Ok(())
 }
 
-/// Write `bytes` at `path` through a temp file in the same folder.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CanvasError> {
+/// The prefix of the temp files a save writes beside a canvas.
+pub const TEMP_PREFIX: &str = ".tcanvas-tmp-";
+
+/// The temp path a save writes beside `path`.
+///
+/// The name is short and fixed in shape, keeps inside `NAME_MAX` for any final
+/// name, and carries the process id, so two processes never share one.
+#[must_use]
+pub fn temp_path(path: &Path) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let seq = NEXT.fetch_add(1, Ordering::Relaxed);
-    // A short fixed name keeps the temp inside NAME_MAX for any final name.
-    let temp: PathBuf = parent.join(format!(".tcanvas-tmp-{}-{seq}", std::process::id()));
+    parent.join(format!("{TEMP_PREFIX}{}-{seq}", std::process::id()))
+}
+
+/// Whether `name` is a temp name [`temp_path`] writes.
+#[must_use]
+pub fn is_temp_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(TEMP_PREFIX) else {
+        return false;
+    };
+    let Some((pid, seq)) = rest.split_once('-') else {
+        return false;
+    };
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    digits(pid) && digits(seq)
+}
+
+/// Write `bytes` at `path` through a temp file in the same folder.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CanvasError> {
+    let temp = temp_path(path);
 
     if let Err(source) = std::fs::write(&temp, bytes) {
         let _ = std::fs::remove_file(&temp);

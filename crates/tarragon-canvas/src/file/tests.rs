@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::{FORMAT_VERSION, load, save};
+use super::{FORMAT_VERSION, is_temp_name, load, save, temp_path};
 use crate::CanvasError;
 use crate::model::{Canvas, Crop, ImageSource, Ink, Item, ItemKind, TextSize, Transform};
 
@@ -263,4 +263,25 @@ fn a_failed_write_keeps_the_old_file() {
         bytes,
         "the old file changed"
     );
+}
+
+#[test]
+fn a_temp_name_is_recognized_and_other_names_are_not() {
+    assert!(is_temp_name(".tcanvas-tmp-123-4"));
+    assert!(!is_temp_name(".tcanvas-tmp-board"));
+    assert!(!is_temp_name(".tcanvas-tmp-123"));
+    assert!(!is_temp_name("board.tcanvas"));
+    assert!(!is_temp_name(".tcanvas-tmp-1-x"));
+    assert!(!is_temp_name(""));
+}
+
+#[test]
+fn a_temp_path_sits_beside_the_canvas() {
+    let folder = Path::new("art");
+    let canvas = folder.join("board.tcanvas");
+    let first = temp_path(&canvas);
+    assert_eq!(first.parent(), Some(folder));
+    let name = first.file_name().and_then(|n| n.to_str()).expect("a name");
+    assert!(is_temp_name(name));
+    assert_ne!(temp_path(&canvas), first);
 }

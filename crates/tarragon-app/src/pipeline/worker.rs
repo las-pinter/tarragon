@@ -275,8 +275,12 @@ fn send_colors(shared: &Shared, job: &Job, thumb: &DynamicImage) {
 /// partial file that is not empty.
 fn from_cache(shared: &Shared, job: &Job, name: &str) -> Option<(RgbaImage, Option<RgbaImage>)> {
     let stored = job.stored?;
-    let entry = match shared.cache.find_entry(&job.folder, &job.uuid, name) {
-        Ok(entry) => entry?,
+    let entry = match shared
+        .cache
+        .find_entry(&job.folder, &job.uuid, name, job.tier)
+    {
+        Ok(Some(entry)) => entry,
+        Ok(None) => return None,
         Err(error) => {
             // A failed lookup counts as a miss.
             tracing::debug!(
@@ -286,7 +290,7 @@ fn from_cache(shared: &Shared, job: &Job, name: &str) -> Option<(RgbaImage, Opti
             return None;
         }
     };
-    if !entry.is_fresh(stored, job.stamp) {
+    if !entry.is_fresh(stored, job.stamp, job.tier) {
         return None;
     }
     let thumb = match image::open(&entry.thumb320) {

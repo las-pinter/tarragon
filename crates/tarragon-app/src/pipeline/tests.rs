@@ -460,6 +460,38 @@ fn a_reopened_database_keeps_rows_between_pipelines() {
 }
 
 #[test]
+fn a_cleared_full_tier_keeps_a_reopened_folder_a_hit() {
+    let dir = TempDir::new();
+    let folder = dir.sub("cleared");
+    write_png(&folder.join("one.png"), 255);
+    let calls: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
+    let mut setup = start(dir, 1, counting_render(&calls));
+    setup.pipeline.open_folder(&folder).expect("open");
+    collect(&setup.results, 1);
+
+    let Setup {
+        pipeline,
+        results,
+        db,
+        cache_root,
+        dir,
+        ..
+    } = setup;
+    drop((pipeline, results));
+    // The full tier is cleared at shutdown, so the next start sees a 320 and a
+    // 1024 file only.
+    std::fs::remove_dir_all(cache_root.join("full")).expect("clear the full tier");
+    let mut next = resume(dir, db, cache_root, 1, counting_render(&calls));
+    next.pipeline.open_folder(&folder).expect("open");
+    collect(&next.results, 1);
+    assert_eq!(
+        calls.lock().expect("lock").len(),
+        1,
+        "the gallery reads the cache again instead of rendering"
+    );
+}
+
+#[test]
 fn a_cache_hit_refreshes_last_accessed() {
     let dir = TempDir::new();
     let folder = dir.sub("touch");

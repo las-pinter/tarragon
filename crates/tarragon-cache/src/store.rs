@@ -110,19 +110,39 @@ impl CacheEntry {
     /// A power loss can leave a zero-length file, which is a miss.
     #[must_use]
     pub fn all_files_exist(&self) -> bool {
-        Tier::ALL.iter().all(|tier| {
-            std::fs::metadata(self.path(*tier)).is_ok_and(|m| m.is_file() && m.len() > 0)
-        })
+        Tier::ALL.iter().all(|tier| self.has_file(*tier))
     }
 
-    /// Return true when the entry is a cache hit.
+    /// Return true when every file a request for `tier` reads exists and is
+    /// not empty.
     ///
-    /// A hit needs a matching source stamp and all three tier files in the
-    /// entry's own format. A missing or empty tier file, or a set that mixes
+    /// A `320` request reads the `320` file; a `1024` request reads the `320`
+    /// and `1024` files; a `full` request reads the `320` and `full` files.
+    /// The `full` tier is cleared at shutdown by default, so a `320` or `1024`
+    /// hit must not need it.
+    #[must_use]
+    pub fn has_tier(&self, tier: Tier) -> bool {
+        let needed: &[Tier] = match tier {
+            Tier::Thumb320 => &[Tier::Thumb320],
+            Tier::Preview1024 => &[Tier::Thumb320, Tier::Preview1024],
+            Tier::Full => &[Tier::Thumb320, Tier::Full],
+        };
+        needed.iter().all(|tier| self.has_file(*tier))
+    }
+
+    /// Return true when the file of one tier exists and is not empty.
+    fn has_file(&self, tier: Tier) -> bool {
+        std::fs::metadata(self.path(tier)).is_ok_and(|m| m.is_file() && m.len() > 0)
+    }
+
+    /// Return true when the entry is a hit for a request of `tier`.
+    ///
+    /// A hit needs a matching source stamp and every file the tier reads in
+    /// the entry's own format. A missing or empty file, or a set that mixes
     /// extensions, is a miss.
     #[must_use]
-    pub fn is_fresh(&self, stored: SourceStamp, source: SourceStamp) -> bool {
-        !is_stale(stored, source) && self.all_files_exist()
+    pub fn is_fresh(&self, stored: SourceStamp, source: SourceStamp, tier: Tier) -> bool {
+        !is_stale(stored, source) && self.has_tier(tier)
     }
 }
 
@@ -229,11 +249,12 @@ impl CacheStore {
         folder: &str,
         uuid: &str,
         file_name: &str,
+        tier: Tier,
     ) -> Result<Option<CacheEntry>, CacheError> {
         let mut best: Option<(CacheEntry, std::time::SystemTime)> = None;
         for format in TierFormat::PROBE_ORDER {
             let entry = self.entry(folder, uuid, file_name, format)?;
-            if !entry.all_files_exist() {
+            if !entry.has_tier(tier) {
                 continue;
             }
             let stamp = std::fs::metadata(&entry.full)

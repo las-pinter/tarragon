@@ -3,6 +3,7 @@
 use super::{CacheStore, TempDir, source};
 use crate::CacheError;
 use crate::store::TierFormat;
+use tarragon_core::tier::Tier;
 
 /// Return the final file name of a path.
 fn file_name(path: &std::path::Path) -> String {
@@ -34,7 +35,7 @@ fn illegal_characters_never_reach_the_disk_and_find_entry_agrees() {
         assert!(!names.contains([':', '?']), "{names}");
     }
     let found = store
-        .find_entry("my:dir", "abcd", "a:b?.png")
+        .find_entry("my:dir", "abcd", "a:b?.png", Tier::Thumb320)
         .expect("probe")
         .expect("found");
     assert_eq!(found, entry);

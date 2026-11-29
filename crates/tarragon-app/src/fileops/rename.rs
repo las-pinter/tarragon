@@ -9,6 +9,7 @@ use tarragon_core::file_name::{
     FileNameError, MAX_FILE_NAME_BYTES, split_file_name, validate_file_stem,
 };
 use tarragon_core::path_key::path_key;
+use tarragon_core::tier::Tier;
 use tarragon_db::Database;
 
 use super::{FileOpError, io_error};
@@ -124,7 +125,7 @@ fn tier_files(
     );
     let mut files = Vec::new();
     for name in names {
-        match cache.find_entry(&folder_name, &uuid, name) {
+        match cache.find_entry(&folder_name, &uuid, name, Tier::Thumb320) {
             Ok(Some(entry)) => files.extend([entry.thumb320, entry.preview1024, entry.full]),
             Ok(None) => {}
             Err(error) => tracing::warn!("cannot look up the cache files of {name}: {error}"),

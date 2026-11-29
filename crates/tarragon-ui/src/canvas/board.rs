@@ -1,5 +1,5 @@
 //! The board: the scene, the dot grid, the minimap, the zoom bar, and the
-//! geometry helpers.
+//! geometry helpers. Selection lives in [`super::selection`].
 
 use egui::containers::{DragPanButtons, Scene};
 use egui::{
@@ -93,6 +93,8 @@ impl CanvasView {
         self.minimap(ui, area);
         self.zoom_bar(ui, area);
         self.finish_strip_drag(ui);
+        self.selection_input(ui, &response);
+        self.paint_selection(ui, area);
     }
 
     /// Report a strip drag released over the board.

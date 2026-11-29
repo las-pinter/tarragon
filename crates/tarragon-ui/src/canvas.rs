@@ -20,6 +20,7 @@ use crate::theme::{panel_frame, points};
 use crate::tokens;
 
 pub(super) mod board;
+pub(super) mod selection;
 pub(super) mod strip;
 
 /// The width of the canvas list, in points.
@@ -101,6 +102,18 @@ pub enum CanvasEvent {
         /// The scene point under the pointer.
         at: [f32; 2],
     },
+    /// The user clicked an item; with `additive`, the rest of the selection
+    /// stays.
+    Select {
+        /// The document index of the item.
+        item: usize,
+        /// Whether the click adds to the selection.
+        additive: bool,
+    },
+    /// The user clicked the empty board.
+    ClearSelection,
+    /// A selection rectangle finished; carries the covered document indices.
+    SelectRect(Vec<usize>),
 }
 
 /// One image in the strip.
@@ -165,6 +178,10 @@ pub struct CanvasView {
     strip_rects: Vec<Rect>,
     /// The board area of the last frame, in screen points.
     board_area: Rect,
+    /// The selected document item indices.
+    selection: HashSet<usize>,
+    /// The selection rectangle being dragged, as scene points.
+    drag_select: Option<([f32; 2], [f32; 2])>,
     /// A line the workspace shows under the canvas list, or none.
     notice: Option<String>,
 }
@@ -190,6 +207,8 @@ impl CanvasView {
             #[cfg(test)]
             strip_rects: Vec::new(),
             board_area: Rect::NOTHING,
+            selection: HashSet::new(),
+            drag_select: None,
             notice: None,
         }
     }
@@ -352,6 +371,11 @@ impl CanvasView {
     /// Replace the images the board paints, in z order.
     pub fn set_images(&mut self, images: Vec<CanvasImageRow>) {
         self.images = images;
+    }
+
+    /// Replace the selected item indices.
+    pub fn set_selection(&mut self, items: &[usize]) {
+        self.selection = items.iter().copied().collect();
     }
 
     /// Set the folder the strip shows and whether it is a picked override.

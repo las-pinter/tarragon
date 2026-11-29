@@ -152,6 +152,8 @@ pub struct App {
     canvas_generation: u64,
     /// The strip's folder and file list.
     canvas_strip: StripState,
+    /// The item a relink dialog was opened for and its path then, or none.
+    canvas_relink: Option<(usize, String)>,
 }
 
 impl App {
@@ -262,6 +264,7 @@ impl App {
             canvas_autosave: Autosave::new(),
             canvas_generation,
             canvas_strip,
+            canvas_relink: None,
         };
         // The tile menu offers the canvases before the Canvases view is
         // opened.

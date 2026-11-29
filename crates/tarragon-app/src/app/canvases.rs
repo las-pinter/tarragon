@@ -8,15 +8,17 @@ use std::time::Instant;
 use eframe::egui::Context;
 use eframe::egui::TextureHandle;
 use tarragon_canvas::{Document, ImageSource, ItemKind};
+use tarragon_core::format::is_supported;
 use tarragon_core::tier::Tier;
 use tarragon_ui::canvas::{CanvasEvent, CanvasRow, SaveState};
 use tarragon_ui::shell::Workspace;
 
 use super::App;
-use super::prefs::ask_folder;
+use super::prefs::ask_dialog;
 use crate::canvas::autosave::{AUTOSAVE_DELAY, Autosave};
 use crate::canvas::files::file_name;
 use crate::picker::Purpose;
+use crate::sidebar;
 
 mod strip;
 mod textures;
@@ -84,9 +86,10 @@ impl App {
                 CanvasEvent::Open(path) => self.open_canvas(&path),
                 CanvasEvent::PickStripFolder => {
                     let start = self.canvas_strip.shown.clone();
-                    ask_folder(ctx, Purpose::CanvasStrip, start);
+                    ask_dialog(ctx, Purpose::CanvasStrip, start);
                 }
                 CanvasEvent::FollowGallery => self.set_strip_folder(None),
+                CanvasEvent::Relink(item) => self.pick_relink(ctx, item),
                 CanvasEvent::DropImages { paths, at } => {
                     self.drop_images(at, paths);
                     ctx.request_repaint();
@@ -124,6 +127,96 @@ impl App {
         }
     }
 
+    /// Ask for the file the missing item at `item` should point to. The
+    /// item's path is kept with the index, so an answer lands only while the
+    /// slot still holds that image.
+    fn pick_relink(&mut self, ctx: &Context, item: usize) {
+        let target = self.canvas.as_ref().and_then(|open| {
+            let canvas = open.document.canvas();
+            match canvas.items.get(item).map(|item| &item.kind) {
+                Some(ItemKind::Image {
+                    source: ImageSource::Path { path },
+                }) => Some(path.clone()),
+                _ => None,
+            }
+        });
+        let Some(expected) = target else {
+            return;
+        };
+        let start = PathBuf::from(&expected).parent().map(Path::to_path_buf);
+        // A dialog that is already open keeps its own item; only a started
+        // dialog may claim this one.
+        if ask_dialog(ctx, Purpose::CanvasRelink, start) {
+            self.canvas_relink = Some((item, expected));
+        }
+    }
+
+    /// Point the missing item the dialog was opened for at the picked file.
+    /// The change saves with the next autosave.
+    pub(super) fn relink_canvas_item(&mut self, ctx: &Context, picked: &Path) {
+        let Some((item, expected)) = self.canvas_relink.take() else {
+            return;
+        };
+        if self.canvas.is_none() {
+            return;
+        }
+        let picked = sidebar::normalize(picked);
+        if !picked.is_file() || picked.to_str().is_none() || !is_supported(&picked) {
+            // The user is in the Canvases workspace, so the Gallery notice
+            // would not be seen.
+            self.shell
+                .canvas_mut()
+                .set_notice(Some("That file cannot be shown".to_owned()));
+            ctx.request_repaint();
+            return;
+        }
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        // The item must still be an image at that index, and the path must
+        // really change, so a stale answer records no undo step.
+        let current = match open
+            .document
+            .canvas()
+            .items
+            .get(item)
+            .map(|item| &item.kind)
+        {
+            Some(ItemKind::Image {
+                source: ImageSource::Path { path },
+            }) => path.clone(),
+            _ => return,
+        };
+        if current != expected {
+            // The document moved under the open dialog; the answer belongs to
+            // an image that is no longer at that slot.
+            return;
+        }
+        let new = picked.to_string_lossy().into_owned();
+        if current == new {
+            // The file is back at its own path: clear the stale marks.
+            self.canvas_missing.remove(&picked);
+            self.canvas_failed.remove(&picked);
+            self.shell.canvas_mut().set_notice(None);
+            ctx.request_repaint();
+            return;
+        }
+        open.document.edit(|canvas| {
+            if let Some(ItemKind::Image {
+                source: ImageSource::Path { path },
+            }) = canvas.items.get_mut(item).map(|item| &mut item.kind)
+            {
+                path.clone_from(&new);
+            }
+        });
+        self.canvas_missing.remove(Path::new(&current));
+        self.canvas_missing.remove(&picked);
+        self.canvas_failed.remove(&picked);
+        self.canvas_autosave.mark(Instant::now());
+        self.shell.canvas_mut().set_save_state(SaveState::Unsaved);
+        self.shell.canvas_mut().set_notice(None);
+    }
+
     /// Create an empty canvas under a free name and open it.
     fn create_canvas(&mut self) {
         let name = next_canvas_name(self.canvas_store.root());
@@ -150,6 +243,8 @@ impl App {
                 });
                 self.canvas_autosave = Autosave::new();
                 self.canvas_failed.clear();
+                self.canvas_relink = None;
+                self.shell.canvas_mut().set_notice(None);
                 self.refresh_canvas_missing();
                 let canvas = self.shell.canvas_mut();
                 canvas.select(Some(path.to_path_buf()));
@@ -320,6 +415,208 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn a_relinked_item_takes_the_picked_file() {
+        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
+        use tarragon_ui::canvas::SaveState;
+
+        use crate::app::preview_tests::Rig;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        let picked = rig.dir.0.join("found.png");
+        std::fs::write(&picked, b"x").expect("write the file");
+        rig.app.create_canvas();
+        {
+            let open = rig.app.canvas.as_mut().expect("the canvas opens");
+            open.document.edit(|canvas| {
+                canvas.items.push(Item {
+                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
+                    locked: false,
+                    kind: ItemKind::Image {
+                        source: ImageSource::Path {
+                            path: "/refs/gone.png".to_owned(),
+                        },
+                    },
+                });
+            });
+        }
+        rig.app.canvas_relink = Some((0, "/refs/gone.png".to_owned()));
+
+        rig.app.relink_canvas_item(&rig.ctx, &picked);
+
+        let items = &rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas stays open")
+            .document
+            .canvas()
+            .items;
+        let ItemKind::Image {
+            source: ImageSource::Path { path },
+        } = &items[0].kind
+        else {
+            panic!("the item is an image");
+        };
+        assert_eq!(path, &picked.to_string_lossy());
+        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
+        assert_eq!(rig.app.shell.canvas().notice(), None, "no stale notice");
+
+        // The autosave writes the new path.
+        let canvas = rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas stays open")
+            .path
+            .clone();
+        rig.app.save_open_canvas(&rig.ctx);
+        let saved = rig
+            .app
+            .canvas_store
+            .load(&canvas)
+            .expect("the canvas saved");
+        let ItemKind::Image {
+            source: ImageSource::Path { path },
+        } = &saved.canvas().items[0].kind
+        else {
+            panic!("the item is an image");
+        };
+        assert_eq!(path, &picked.to_string_lossy());
+    }
+
+    #[test]
+    fn a_relink_to_a_file_that_cannot_be_shown_changes_nothing() {
+        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
+
+        use crate::app::preview_tests::Rig;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        let notes = rig.dir.0.join("notes.txt");
+        std::fs::write(&notes, b"text").expect("write the file");
+        rig.app.create_canvas();
+        {
+            let open = rig.app.canvas.as_mut().expect("the canvas opens");
+            open.document.edit(|canvas| {
+                canvas.items.push(Item {
+                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
+                    locked: false,
+                    kind: ItemKind::Image {
+                        source: ImageSource::Path {
+                            path: "/refs/gone.png".to_owned(),
+                        },
+                    },
+                });
+            });
+        }
+        rig.app.canvas_relink = Some((0, "/refs/gone.png".to_owned()));
+
+        rig.app.relink_canvas_item(&rig.ctx, &notes);
+
+        let items = &rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas stays open")
+            .document
+            .canvas()
+            .items;
+        let ItemKind::Image {
+            source: ImageSource::Path { path },
+        } = &items[0].kind
+        else {
+            panic!("the item is an image");
+        };
+        assert_eq!(path, "/refs/gone.png", "the item keeps its old path");
+        assert_eq!(rig.app.canvas_relink, None, "the relink ends");
+        assert_eq!(
+            rig.app.shell.canvas().notice(),
+            Some("That file cannot be shown"),
+            "the failure shows in the Canvases workspace"
+        );
+    }
+
+    #[test]
+    fn a_relink_answer_for_another_image_is_dropped() {
+        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
+
+        use crate::app::preview_tests::Rig;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        let picked = rig.dir.0.join("found.png");
+        std::fs::write(&picked, b"x").expect("write the file");
+        rig.app.create_canvas();
+        {
+            let open = rig.app.canvas.as_mut().expect("the canvas opens");
+            open.document.edit(|canvas| {
+                canvas.items.push(Item {
+                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
+                    locked: false,
+                    kind: ItemKind::Image {
+                        source: ImageSource::Path {
+                            path: "/refs/gone.png".to_owned(),
+                        },
+                    },
+                });
+            });
+        }
+        // The dialog was opened for another image in that slot.
+        rig.app.canvas_relink = Some((0, "/refs/other.png".to_owned()));
+
+        rig.app.relink_canvas_item(&rig.ctx, &picked);
+
+        let items = &rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas stays open")
+            .document
+            .canvas()
+            .items;
+        let ItemKind::Image {
+            source: ImageSource::Path { path },
+        } = &items[0].kind
+        else {
+            panic!("the item is an image");
+        };
+        assert_eq!(path, "/refs/gone.png", "the stale answer changes nothing");
+    }
+
+    #[test]
+    fn a_relink_to_the_same_path_clears_the_missing_mark() {
+        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
+
+        use crate::app::preview_tests::Rig;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        let picked = rig.dir.0.join("back.png");
+        std::fs::write(&picked, b"x").expect("write the file");
+        rig.app.create_canvas();
+        {
+            let open = rig.app.canvas.as_mut().expect("the canvas opens");
+            open.document.edit(|canvas| {
+                canvas.items.push(Item {
+                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
+                    locked: false,
+                    kind: ItemKind::Image {
+                        source: ImageSource::Path {
+                            path: picked.to_string_lossy().into_owned(),
+                        },
+                    },
+                });
+            });
+        }
+        rig.app.canvas_missing.insert(picked.clone());
+        rig.app.canvas_relink = Some((0, picked.to_string_lossy().into_owned()));
+
+        rig.app.relink_canvas_item(&rig.ctx, &picked);
+
+        assert!(
+            !rig.app.canvas_missing.contains(&picked),
+            "the file is back, so the missing mark goes"
+        );
     }
 
     #[test]

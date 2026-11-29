@@ -16,7 +16,7 @@ struct FakeDialog {
     answer: Option<PathBuf>,
 }
 
-impl FolderDialog for FakeDialog {
+impl Dialog for FakeDialog {
     fn pick(&self, _start: Option<&Path>) -> Option<PathBuf> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.release
@@ -29,7 +29,7 @@ impl FolderDialog for FakeDialog {
 /// A dialog that panics, to end the worker thread without an answer.
 struct PanicDialog;
 
-impl FolderDialog for PanicDialog {
+impl Dialog for PanicDialog {
     fn pick(&self, _start: Option<&Path>) -> Option<PathBuf> {
         panic!("the dialog failed on purpose");
     }
@@ -146,9 +146,20 @@ fn a_dialog_that_dies_answers_none() {
 }
 
 #[test]
+fn the_fake_file_value_answers_a_relink_pick() {
+    let path = PathBuf::from("/fake/found.png");
+    let mut picker = Picker::from_env_value(None, Some(path.clone().into_os_string()), || {});
+    picker.ask(Purpose::CanvasRelink, None);
+    assert_eq!(
+        wait_for_answer(&mut picker),
+        (Purpose::CanvasRelink, Some(path))
+    );
+}
+
+#[test]
 fn the_fake_pick_value_makes_a_fixed_dialog() {
     let path = PathBuf::from("/fake/choice");
-    let mut picker = Picker::from_env_value(Some(path.clone().into_os_string()), || {});
+    let mut picker = Picker::from_env_value(Some(path.clone().into_os_string()), None, || {});
     picker.ask(Purpose::CacheDir, Some(PathBuf::from("/start")));
     assert_eq!(
         wait_for_answer(&mut picker),

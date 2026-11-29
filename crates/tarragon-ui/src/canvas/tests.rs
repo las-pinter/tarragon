@@ -102,11 +102,13 @@ fn image_uvs(shapes: &[ClippedShape]) -> Vec<Pos2> {
 
 fn image_row(rotation: f32, uv: Rect, texture: egui::TextureHandle) -> CanvasImageRow {
     CanvasImageRow {
+        item: 0,
         path: PathBuf::from("/refs/art.png"),
         rect: Rect::from_min_size(Pos2::ZERO, vec2(100.0, 80.0)),
         rotation,
         uv,
         missing: false,
+        failed: false,
         texture: Some(texture),
     }
 }
@@ -151,11 +153,13 @@ fn a_missing_image_shows_its_placeholder() {
     let ctx = crate::test_support::context();
     let mut view = CanvasView::new();
     view.set_images(vec![CanvasImageRow {
+        item: 0,
         path: PathBuf::from("/refs/gone.png"),
         rect: Rect::from_min_size(Pos2::ZERO, vec2(100.0, 80.0)),
         rotation: 0.0,
         uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
         missing: true,
+        failed: false,
         texture: None,
     }]);
 
@@ -164,6 +168,61 @@ fn a_missing_image_shows_its_placeholder() {
         painted(&shapes).iter().any(|(text, _)| text == "Missing"),
         "no placeholder"
     );
+}
+
+#[test]
+fn a_missing_row_shows_a_relink_button_that_reports_the_item() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![CanvasImageRow {
+        item: 3,
+        path: PathBuf::from("/refs/gone.png"),
+        rect: Rect::from_min_size(Pos2::ZERO, vec2(120.0, 90.0)),
+        rotation: 0.0,
+        uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        missing: true,
+        failed: false,
+        texture: None,
+    }]);
+    // The scene layout settles over a frame.
+    draw(&ctx, &mut view, Vec::new());
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    let at = painted(&shapes)
+        .into_iter()
+        .find(|(text, _)| text == "Relink")
+        .expect("the placeholder shows the Relink button")
+        .1
+        .center();
+    draw(&ctx, &mut view, crate::test_support::click(at));
+    assert_eq!(view.take_events(), [CanvasEvent::Relink(3)]);
+}
+
+#[test]
+fn a_failed_row_offers_the_relink_button_too() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![CanvasImageRow {
+        item: 5,
+        path: PathBuf::from("/refs/broken.png"),
+        rect: Rect::from_min_size(Pos2::ZERO, vec2(120.0, 90.0)),
+        rotation: 0.0,
+        uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        missing: false,
+        failed: true,
+        texture: None,
+    }]);
+    draw(&ctx, &mut view, Vec::new());
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    let texts: Vec<String> = painted(&shapes).into_iter().map(|(text, _)| text).collect();
+    assert!(texts.iter().any(|text| text == "Can't load"), "{texts:?}");
+    let at = painted(&shapes)
+        .into_iter()
+        .find(|(text, _)| text == "Relink")
+        .expect("the failed row shows the Relink button")
+        .1
+        .center();
+    draw(&ctx, &mut view, crate::test_support::click(at));
+    assert_eq!(view.take_events(), [CanvasEvent::Relink(5)]);
 }
 
 #[test]
@@ -582,6 +641,29 @@ fn a_strip_drag_released_beside_the_board_reports_nothing() {
     assert!(
         view.take_events().is_empty(),
         "a drop outside the board is lost"
+    );
+}
+
+#[test]
+fn the_workspace_shows_its_notice_line() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_notice(Some("That file cannot be shown".to_owned()));
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    assert!(
+        painted(&shapes)
+            .iter()
+            .any(|(text, _)| text == "That file cannot be shown"),
+        "the notice is painted"
+    );
+
+    view.set_notice(None);
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    assert!(
+        !painted(&shapes)
+            .iter()
+            .any(|(text, _)| text == "That file cannot be shown"),
+        "a cleared notice is gone"
     );
 }
 

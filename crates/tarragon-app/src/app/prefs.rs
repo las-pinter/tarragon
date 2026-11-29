@@ -22,7 +22,7 @@ pub(super) const SETTLE_ID: &str = "prefs_settle_frames";
 
 mod open;
 
-pub(super) use open::ask_folder;
+pub(super) use open::ask_dialog;
 #[cfg(test)]
 mod open_tests;
 mod purge;
@@ -39,7 +39,7 @@ impl App {
                 MenuEvent::OpenPreferences => self.open_prefs(ctx),
                 MenuEvent::OpenFolder => {
                     let start = sidebar::home_dir();
-                    open::ask_folder(ctx, Purpose::OpenFolder, start);
+                    open::ask_dialog(ctx, Purpose::OpenFolder, start);
                 }
             }
         }
@@ -49,7 +49,7 @@ impl App {
                 PrefsEvent::PurgeCache => self.purge_cache(ctx),
                 PrefsEvent::BrowseCacheDir => {
                     let start = Some(self.cache_root.clone());
-                    open::ask_folder(ctx, Purpose::CacheDir, start);
+                    open::ask_dialog(ctx, Purpose::CacheDir, start);
                 }
                 // A cancel closed the window and stores nothing.
                 PrefsEvent::Cancel => {}

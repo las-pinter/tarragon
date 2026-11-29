@@ -1,5 +1,5 @@
-//! The folder dialog of the app: File, Open Folder and the cache folder
-//! Browse button.
+//! The folder and file dialogs of the app: File, Open Folder, the cache
+//! folder Browse button, and the canvas Relink picker.
 //!
 //! The picker sits in the egui context, like the cache state, so the app
 //! struct does not grow.
@@ -44,12 +44,13 @@ fn shared(ctx: &Context) -> Shared {
     })
 }
 
-/// Open a dialog for `purpose` at `start`.
-pub(crate) fn ask_folder(ctx: &Context, purpose: Purpose, start: Option<PathBuf>) {
+/// Open a dialog for `purpose` at `start`. Returns false when another
+/// dialog is still waiting for its answer.
+pub(crate) fn ask_dialog(ctx: &Context, purpose: Purpose, start: Option<PathBuf>) -> bool {
     shared(ctx)
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .ask(purpose, start);
+        .ask(purpose, start)
 }
 
 impl App {
@@ -72,6 +73,11 @@ impl App {
                 .prefs_mut()
                 .set_cache_dir(path.to_string_lossy().into_owned()),
             (Purpose::CanvasStrip, Some(path)) => self.set_strip_folder(Some(path)),
+            (Purpose::CanvasRelink, Some(path)) => self.relink_canvas_item(ctx, &path),
+            (Purpose::CanvasRelink, None) => {
+                self.canvas_relink = None;
+                self.shell.canvas_mut().set_notice(None);
+            }
             (_, None) => {}
         }
         // The answer lands after the shell drew, and no input event follows.

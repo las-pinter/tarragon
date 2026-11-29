@@ -92,6 +92,8 @@ pub enum CanvasEvent {
     PickStripFolder,
     /// The user asked the strip to follow the Gallery's folder again.
     FollowGallery,
+    /// The user asked to relink the missing item at this document index.
+    Relink(usize),
     /// Images were dropped on the board at a scene point.
     DropImages {
         /// The dropped source files.
@@ -113,6 +115,8 @@ pub struct StripItem {
 /// One image the board paints, in scene points.
 #[derive(Clone)]
 pub struct CanvasImageRow {
+    /// The index of the item in the document.
+    pub item: usize,
     /// The source file.
     pub path: PathBuf,
     /// The frame before rotation.
@@ -124,6 +128,8 @@ pub struct CanvasImageRow {
     pub uv: Rect,
     /// Whether the source file is gone.
     pub missing: bool,
+    /// Whether a render of the source failed, so no texture will arrive.
+    pub failed: bool,
     /// The texture at the wanted tier, once one arrived.
     pub texture: Option<egui::TextureHandle>,
 }
@@ -159,6 +165,8 @@ pub struct CanvasView {
     strip_rects: Vec<Rect>,
     /// The board area of the last frame, in screen points.
     board_area: Rect,
+    /// A line the workspace shows under the canvas list, or none.
+    notice: Option<String>,
 }
 
 impl CanvasView {
@@ -182,6 +190,7 @@ impl CanvasView {
             #[cfg(test)]
             strip_rects: Vec::new(),
             board_area: Rect::NOTHING,
+            notice: None,
         }
     }
 
@@ -291,6 +300,14 @@ impl CanvasView {
                     }
                 });
         }
+        if let Some(text) = &self.notice {
+            ui.add_space(tokens::SPACING_S);
+            ui.label(
+                RichText::new(text)
+                    .size(tokens::SIZE_CAPTION)
+                    .color(tokens::CORAL_STRONG),
+            );
+        }
         ui.add_space(tokens::SPACING_M);
         self.strip(ui);
     }
@@ -341,6 +358,17 @@ impl CanvasView {
     pub fn set_strip_folder(&mut self, folder: Option<PathBuf>, overridden: bool) {
         self.strip_folder = folder;
         self.strip_overridden = overridden;
+    }
+
+    /// Set the line the workspace shows under the canvas list, or clear it.
+    pub fn set_notice(&mut self, notice: Option<String>) {
+        self.notice = notice;
+    }
+
+    /// The line the workspace shows under the canvas list.
+    #[must_use]
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
     }
 
     /// Replace the images the strip shows.

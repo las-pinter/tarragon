@@ -154,6 +154,8 @@ pub struct App {
     canvas_strip: StripState,
     /// The item a relink dialog was opened for and its path then, or none.
     canvas_relink: Option<(usize, String)>,
+    /// The selected canvas item indices, in ascending order.
+    canvas_selection: Vec<usize>,
 }
 
 impl App {
@@ -265,6 +267,7 @@ impl App {
             canvas_generation,
             canvas_strip,
             canvas_relink: None,
+            canvas_selection: Vec::new(),
         };
         // The tile menu offers the canvases before the Canvases view is
         // opened.

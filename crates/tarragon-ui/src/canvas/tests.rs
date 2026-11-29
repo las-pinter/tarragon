@@ -686,3 +686,339 @@ fn the_zoom_bar_shows_the_zoom_percent() {
     assert!(texts.iter().any(|text| text.ends_with('%')), "{texts:?}");
     assert!(texts.iter().any(|text| text == "Fit"));
 }
+
+/// An image row at a scene rect, with no texture.
+fn selectable_row(item: usize, min: [f32; 2], size: [f32; 2]) -> CanvasImageRow {
+    CanvasImageRow {
+        item,
+        path: PathBuf::from(format!("/refs/{item}.png")),
+        rect: Rect::from_min_size(Pos2::new(min[0], min[1]), vec2(size[0], size[1])),
+        rotation: 0.0,
+        uv: Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        missing: false,
+        failed: false,
+        texture: None,
+    }
+}
+
+/// The screen point of a scene point, from the last frame's mapping.
+fn screen_of(view: &CanvasView, scene: [f32; 2]) -> Pos2 {
+    let zoom = view.zoom.max(f32::EPSILON);
+    let centre = view.scene.center();
+    let area = view.board_area.center();
+    Pos2::new(
+        area.x + (scene[0] - centre.x) * zoom,
+        area.y + (scene[1] - centre.y) * zoom,
+    )
+}
+
+fn primary(pos: Pos2, pressed: bool, modifiers: Modifiers) -> Event {
+    Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers,
+    }
+}
+
+#[test]
+fn a_click_on_an_item_selects_it() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    draw(&ctx, &mut view, Vec::new());
+    let at = screen_of(&view, [50.0, 40.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(at), primary(at, true, Modifiers::NONE)],
+    );
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(at), primary(at, false, Modifiers::NONE)],
+    );
+    let events = view.take_events();
+    assert!(
+        events.contains(&CanvasEvent::Select {
+            item: 0,
+            additive: false
+        }),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_shift_click_adds_to_the_selection() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    draw(&ctx, &mut view, Vec::new());
+    let at = screen_of(&view, [50.0, 40.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::ModifiersChanged(Modifiers::SHIFT),
+            Event::PointerMoved(at),
+            primary(at, true, Modifiers::SHIFT),
+        ],
+    );
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(at),
+            primary(at, false, Modifiers::SHIFT),
+        ],
+    );
+    let events = view.take_events();
+    assert!(
+        events.contains(&CanvasEvent::Select {
+            item: 0,
+            additive: true
+        }),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_click_on_the_empty_board_clears_the_selection() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    draw(&ctx, &mut view, Vec::new());
+    let at = screen_of(&view, [600.0, 400.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(at), primary(at, true, Modifiers::NONE)],
+    );
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(at), primary(at, false, Modifiers::NONE)],
+    );
+    let events = view.take_events();
+    assert!(events.contains(&CanvasEvent::ClearSelection), "{events:?}");
+}
+
+#[test]
+fn a_drag_on_the_empty_board_selects_the_items_it_covers() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![
+        selectable_row(0, [0.0, 0.0], [100.0, 80.0]),
+        selectable_row(1, [400.0, 0.0], [100.0, 80.0]),
+    ]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [-50.0, -50.0]);
+    let to = screen_of(&view, [150.0, 150.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(from),
+            primary(from, true, Modifiers::NONE),
+        ],
+    );
+    draw(&ctx, &mut view, vec![Event::PointerMoved(to)]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(to), primary(to, false, Modifiers::NONE)],
+    );
+    let events = view.take_events();
+    assert!(
+        events.contains(&CanvasEvent::SelectRect(vec![0])),
+        "{events:?}"
+    );
+}
+
+/// An image row at a scene rect with a rotation and a chosen file name.
+fn rotated_row(
+    item: usize,
+    name: &str,
+    min: [f32; 2],
+    size: [f32; 2],
+    rotation: f32,
+) -> CanvasImageRow {
+    CanvasImageRow {
+        item,
+        path: PathBuf::from(format!("/refs/{name}")),
+        rect: Rect::from_min_size(Pos2::new(min[0], min[1]), vec2(size[0], size[1])),
+        rotation,
+        uv: Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        missing: false,
+        failed: false,
+        texture: None,
+    }
+}
+
+#[test]
+fn a_single_selection_paints_the_info_chip() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![rotated_row(
+        0,
+        "art.png",
+        [0.0, 0.0],
+        [100.0, 80.0],
+        0.0,
+    )]);
+    view.set_selection(&[0]);
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    let texts: Vec<String> = painted(&shapes).into_iter().map(|(text, _)| text).collect();
+    assert!(
+        texts.iter().any(|text| text == "art.png  100 × 80"),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn a_space_held_drag_selects_nothing() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [-50.0, -50.0]);
+    let to = screen_of(&view, [300.0, 200.0]);
+    // Hold Space, then drag the primary button: the board pans, no selection.
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            press(Key::Space, Modifiers::NONE),
+            Event::PointerMoved(from),
+            primary(from, true, Modifiers::NONE),
+        ],
+    );
+    draw(&ctx, &mut view, vec![Event::PointerMoved(to)]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(to), primary(to, false, Modifiers::NONE)],
+    );
+    let events = view.take_events();
+    assert!(
+        events.iter().all(|event| !matches!(
+            event,
+            CanvasEvent::Select { .. } | CanvasEvent::ClearSelection | CanvasEvent::SelectRect(_)
+        )),
+        "a space-drag selects nothing: {events:?}"
+    );
+}
+
+#[test]
+fn a_band_selects_a_rotated_item_only_over_its_turned_box() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    // Turned a quarter turn, the 100 x 20 frame covers x 40..60, y -40..60;
+    // its unrotated frame covers x 0..100, y 0..20.
+    view.set_images(vec![rotated_row(
+        0,
+        "art.png",
+        [0.0, 0.0],
+        [100.0, 20.0],
+        std::f32::consts::FRAC_PI_2,
+    )]);
+    draw(&ctx, &mut view, Vec::new());
+    // This band meets the unrotated frame but not the turned box.
+    let from = screen_of(&view, [-100.0, -100.0]);
+    let to = screen_of(&view, [20.0, 20.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(from),
+            primary(from, true, Modifiers::NONE),
+        ],
+    );
+    draw(&ctx, &mut view, vec![Event::PointerMoved(to)]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(to), primary(to, false, Modifiers::NONE)],
+    );
+    let events = view.take_events();
+    assert!(
+        events.contains(&CanvasEvent::SelectRect(Vec::new())),
+        "the turned box is not covered: {events:?}"
+    );
+}
+
+#[test]
+fn a_band_ignores_a_rotated_item_outside_its_turned_frame() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    // A 100 x 100 frame turned 45 degrees about (50, 50) is a diamond whose
+    // top-left edge is the line x + y = 100 - 100 / sqrt(2) (~29.3). Its
+    // axis-aligned box reaches about -20.7, so a corner band inside the box
+    // still misses the diamond.
+    view.set_images(vec![rotated_row(
+        0,
+        "art.png",
+        [0.0, 0.0],
+        [100.0, 100.0],
+        std::f32::consts::FRAC_PI_4,
+    )]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [-40.0, -40.0]);
+    let to = screen_of(&view, [0.0, 0.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(from),
+            primary(from, true, Modifiers::NONE),
+        ],
+    );
+    draw(&ctx, &mut view, vec![Event::PointerMoved(to)]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(to), primary(to, false, Modifiers::NONE)],
+    );
+    let events = view.take_events();
+    assert!(
+        events.contains(&CanvasEvent::SelectRect(Vec::new())),
+        "the diamond is not covered: {events:?}"
+    );
+}
+
+#[test]
+fn a_band_selects_a_rotated_item_it_covers() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    // The same 45-degree diamond; a band from (0, 0) to (100, 100) runs
+    // through it, so a regression that ignored every turned frame would fail.
+    view.set_images(vec![rotated_row(
+        0,
+        "art.png",
+        [0.0, 0.0],
+        [100.0, 100.0],
+        std::f32::consts::FRAC_PI_4,
+    )]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [0.0, 0.0]);
+    let to = screen_of(&view, [100.0, 100.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(from),
+            primary(from, true, Modifiers::NONE),
+        ],
+    );
+    draw(&ctx, &mut view, vec![Event::PointerMoved(to)]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(to), primary(to, false, Modifiers::NONE)],
+    );
+    let events = view.take_events();
+    assert!(
+        events.contains(&CanvasEvent::SelectRect(vec![0])),
+        "the band covers the diamond: {events:?}"
+    );
+}

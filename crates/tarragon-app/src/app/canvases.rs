@@ -94,9 +94,56 @@ impl App {
                     self.drop_images(at, paths);
                     ctx.request_repaint();
                 }
+                CanvasEvent::Select { item, additive } => self.select_item(item, additive),
+                CanvasEvent::ClearSelection => self.canvas_selection.clear(),
+                CanvasEvent::SelectRect(items) => self.set_selection_rect(items),
             }
         }
+        if had {
+            self.shell
+                .canvas_mut()
+                .set_selection(&self.canvas_selection);
+        }
         had
+    }
+
+    /// Apply one selection click: replace the selection, or with `additive`
+    /// toggle the item. An index outside the open canvas is ignored.
+    fn select_item(&mut self, item: usize, additive: bool) {
+        let len = self
+            .canvas
+            .as_ref()
+            .map_or(0, |open| open.document.canvas().items.len());
+        if item >= len {
+            return;
+        }
+        if !additive {
+            self.canvas_selection.clear();
+            self.canvas_selection.push(item);
+            return;
+        }
+        if let Some(index) = self
+            .canvas_selection
+            .iter()
+            .position(|&selected| selected == item)
+        {
+            self.canvas_selection.remove(index);
+        } else {
+            self.canvas_selection.push(item);
+            self.canvas_selection.sort_unstable();
+        }
+    }
+
+    /// Replace the selection with the rectangle's items, keeping only valid,
+    /// unique indices in order.
+    fn set_selection_rect(&mut self, items: Vec<usize>) {
+        let len = self
+            .canvas
+            .as_ref()
+            .map_or(0, |open| open.document.canvas().items.len());
+        self.canvas_selection = items.into_iter().filter(|&item| item < len).collect();
+        self.canvas_selection.sort_unstable();
+        self.canvas_selection.dedup();
     }
 
     /// Put files dropped from a file manager on the board at the pointer.
@@ -244,11 +291,13 @@ impl App {
                 self.canvas_autosave = Autosave::new();
                 self.canvas_failed.clear();
                 self.canvas_relink = None;
+                self.canvas_selection.clear();
                 self.shell.canvas_mut().set_notice(None);
                 self.refresh_canvas_missing();
                 let canvas = self.shell.canvas_mut();
                 canvas.select(Some(path.to_path_buf()));
                 canvas.set_save_state(SaveState::Saved);
+                canvas.set_selection(&[]);
                 self.refresh_canvas_rows();
             }
             Err(error) => {
@@ -257,9 +306,11 @@ impl App {
                 self.canvas = None;
                 self.canvas_missing.clear();
                 self.canvas_failed.clear();
+                self.canvas_selection.clear();
                 let canvas = self.shell.canvas_mut();
                 canvas.select(None);
                 canvas.set_save_state(SaveState::None);
+                canvas.set_selection(&[]);
             }
         }
     }
@@ -688,6 +739,95 @@ mod tests {
             panic!("the saved item is an image");
         };
         assert_eq!(path, &source.to_string_lossy());
+    }
+
+    #[test]
+    fn a_click_replaces_and_a_shift_click_toggles_the_canvas_selection() {
+        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
+
+        use crate::app::preview_tests::Rig;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        rig.app.create_canvas();
+        {
+            let open = rig.app.canvas.as_mut().expect("the canvas opens");
+            open.document.edit(|canvas| {
+                for x in [0.0_f32, 200.0] {
+                    canvas.items.push(Item {
+                        transform: Transform::new([x, 0.0], [100.0, 80.0]),
+                        locked: false,
+                        kind: ItemKind::Image {
+                            source: ImageSource::Path {
+                                path: "/refs/a.png".to_owned(),
+                            },
+                        },
+                    });
+                }
+            });
+        }
+
+        rig.app.select_item(0, false);
+        assert_eq!(rig.app.canvas_selection, vec![0]);
+        rig.app.select_item(1, true);
+        assert_eq!(rig.app.canvas_selection, vec![0, 1]);
+        rig.app.select_item(0, true);
+        assert_eq!(rig.app.canvas_selection, vec![1]);
+        rig.app.select_item(9, false);
+        assert_eq!(
+            rig.app.canvas_selection,
+            vec![1],
+            "an index past the end is ignored"
+        );
+    }
+
+    #[test]
+    fn a_selection_rectangle_keeps_valid_sorted_unique_items() {
+        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
+
+        use crate::app::preview_tests::Rig;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        rig.app.create_canvas();
+        {
+            let open = rig.app.canvas.as_mut().expect("the canvas opens");
+            open.document.edit(|canvas| {
+                for x in [0.0_f32, 200.0] {
+                    canvas.items.push(Item {
+                        transform: Transform::new([x, 0.0], [100.0, 80.0]),
+                        locked: false,
+                        kind: ItemKind::Image {
+                            source: ImageSource::Path {
+                                path: "/refs/a.png".to_owned(),
+                            },
+                        },
+                    });
+                }
+            });
+        }
+
+        rig.app.set_selection_rect(vec![1, 7, 1, 0]);
+        assert_eq!(rig.app.canvas_selection, vec![0, 1]);
+    }
+
+    #[test]
+    fn opening_a_canvas_clears_the_selection() {
+        use crate::app::preview_tests::Rig;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        rig.app.create_canvas();
+        let path = rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .path
+            .clone();
+        rig.app.canvas_selection = vec![0];
+        rig.app.open_canvas(&path);
+        assert!(
+            rig.app.canvas_selection.is_empty(),
+            "a reopened canvas starts unselected"
+        );
     }
 
     #[test]

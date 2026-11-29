@@ -98,6 +98,7 @@ impl CanvasView {
         self.finish_strip_drag(ui);
         self.selection_input(ui, &response);
         self.paint_selection(ui, area);
+        self.actions(ui, area);
     }
 
     /// Report a strip drag released over the board.

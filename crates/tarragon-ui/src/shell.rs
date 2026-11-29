@@ -363,6 +363,13 @@ impl Shell {
         // alone, so switching back finds the same layout.
         CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
             if self.workspace == Workspace::Canvases {
+                let blocked = self.crash_card.is_open()
+                    || self.prefs.is_open()
+                    || self.gallery.manager_open()
+                    || self.gallery.rename_open()
+                    || self.gallery.delete_open()
+                    || self.gallery.tag_picker_open();
+                self.canvas.set_keys_blocked(blocked);
                 self.canvas.show(ui);
                 return;
             }

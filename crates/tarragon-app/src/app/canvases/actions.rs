@@ -1,0 +1,391 @@
+//! The canvas selection actions: front and back, flip, lock, delete,
+//! duplicate, and undo and redo.
+
+use tarragon_ui::canvas::SelectionAction;
+
+use super::App;
+
+/// The offset a duplicate takes from its original, in scene points.
+const DUPLICATE_OFFSET: f32 = 20.0;
+
+impl App {
+    /// Apply a toolbar or shortcut action to the selection. A stale index is
+    /// dropped first; each action is one undo step and saves with the next
+    /// autosave.
+    pub(super) fn apply_selection_action(&mut self, action: SelectionAction) {
+        let len = self
+            .canvas
+            .as_ref()
+            .map_or(0, |open| open.document.canvas().items.len());
+        self.canvas_selection.retain(|&item| item < len);
+        if self.canvas_selection.is_empty() {
+            return;
+        }
+        match action {
+            SelectionAction::BringFront => self.reorder_selection(true),
+            SelectionAction::SendBack => self.reorder_selection(false),
+            SelectionAction::FlipH => self.flip_selection(true),
+            SelectionAction::FlipV => self.flip_selection(false),
+            SelectionAction::ToggleLock => self.toggle_lock(),
+            SelectionAction::Delete => self.delete_selection(),
+            SelectionAction::Duplicate => self.duplicate_selection(),
+        }
+    }
+
+    /// Move the selected items to the top or the bottom of the z order, then
+    /// select them at their new indices. An order that does not change records
+    /// no undo step and no save.
+    fn reorder_selection(&mut self, front: bool) {
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        let selected = self.canvas_selection.clone();
+        let len = open.document.canvas().items.len();
+        let selected: Vec<usize> = selected.into_iter().filter(|&index| index < len).collect();
+        let count = selected.len();
+        if count == 0 {
+            return;
+        }
+        let rest = || (0..len).filter(|index| !selected.contains(index));
+        let order: Vec<usize> = if front {
+            rest().chain(selected.iter().copied()).collect()
+        } else {
+            selected.iter().copied().chain(rest()).collect()
+        };
+        if order.iter().copied().eq(0..len) {
+            return;
+        }
+        open.document.edit(|canvas| {
+            let mut slots: Vec<_> = std::mem::take(&mut canvas.items)
+                .into_iter()
+                .map(Some)
+                .collect();
+            canvas.items = order
+                .iter()
+                .filter_map(|&index| slots[index].take())
+                .collect();
+        });
+        let base = if front { len - count } else { 0 };
+        self.canvas_selection = (base..base + count).collect();
+        self.mark_canvas_edit();
+    }
+
+    /// Flip the selected items, display only.
+    fn flip_selection(&mut self, horizontal: bool) {
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        let selected = self.canvas_selection.clone();
+        open.document.edit(|canvas| {
+            for index in &selected {
+                if let Some(item) = canvas.items.get_mut(*index) {
+                    if horizontal {
+                        item.transform.flip_h = !item.transform.flip_h;
+                    } else {
+                        item.transform.flip_v = !item.transform.flip_v;
+                    }
+                }
+            }
+        });
+        self.mark_canvas_edit();
+    }
+
+    /// Lock the selection when any item is unlocked, else unlock it.
+    fn toggle_lock(&mut self) {
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        let selected = self.canvas_selection.clone();
+        let all_locked = selected.iter().all(|&index| {
+            open.document
+                .canvas()
+                .items
+                .get(index)
+                .is_none_or(|item| item.locked)
+        });
+        open.document.edit(|canvas| {
+            for index in &selected {
+                if let Some(item) = canvas.items.get_mut(*index) {
+                    item.locked = !all_locked;
+                }
+            }
+        });
+        self.mark_canvas_edit();
+    }
+
+    /// Remove the selected items and clear the selection.
+    fn delete_selection(&mut self) {
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        let selected = self.canvas_selection.clone();
+        open.document.edit(|canvas| {
+            for index in selected.iter().rev() {
+                if *index < canvas.items.len() {
+                    canvas.items.remove(*index);
+                }
+            }
+        });
+        self.canvas_selection.clear();
+        self.mark_canvas_edit();
+    }
+
+    /// Copy the selected items with a small offset and select the copies.
+    fn duplicate_selection(&mut self) {
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        let selected = self.canvas_selection.clone();
+        let len = open.document.canvas().items.len();
+        let selected: Vec<usize> = selected.into_iter().filter(|&index| index < len).collect();
+        if selected.is_empty() {
+            return;
+        }
+        let mut made = 0;
+        open.document.edit(|canvas| {
+            let mut copies = Vec::with_capacity(selected.len());
+            for index in &selected {
+                if let Some(item) = canvas.items.get(*index).cloned() {
+                    let mut copy = item;
+                    copy.transform.pos[0] += DUPLICATE_OFFSET;
+                    copy.transform.pos[1] += DUPLICATE_OFFSET;
+                    copy.locked = false;
+                    copies.push(copy);
+                }
+            }
+            made = copies.len();
+            canvas.items.extend(copies);
+        });
+        if made > 0 {
+            self.canvas_selection = (len..len + made).collect();
+        }
+        self.mark_canvas_edit();
+    }
+
+    /// Undo one step and clear the selection.
+    ///
+    /// The selection holds item indices, which do not follow their items
+    /// through a reorder, so an undo drops it rather than risk acting on the
+    /// wrong items.
+    pub(super) fn undo_canvas(&mut self) {
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        if open.document.undo() {
+            self.canvas_selection.clear();
+            self.mark_canvas_edit();
+        }
+    }
+
+    /// Redo one step and clear the selection, as [`Self::undo_canvas`] does.
+    pub(super) fn redo_canvas(&mut self) {
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        if open.document.redo() {
+            self.canvas_selection.clear();
+            self.mark_canvas_edit();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
+    use tarragon_ui::canvas::{SaveState, SelectionAction};
+
+    use crate::app::preview_tests::Rig;
+
+    /// An image item 100 x 80 with its left edge at `x`.
+    fn image_item(x: f32) -> Item {
+        Item {
+            transform: Transform::new([x, 0.0], [100.0, 80.0]),
+            locked: false,
+            kind: ItemKind::Image {
+                source: ImageSource::Path {
+                    path: format!("/refs/{x}.png"),
+                },
+            },
+        }
+    }
+
+    /// A rig whose open canvas holds `count` image items, one every 150.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a test seeds a handful of items"
+    )]
+    fn rig_with_items(count: usize) -> Rig {
+        let mut rig = Rig::new(&[], &[], 1);
+        rig.app.create_canvas();
+        let open = rig.app.canvas.as_mut().expect("the canvas opens");
+        open.document.edit(|canvas| {
+            canvas.items = (0..count)
+                .map(|index| image_item(index as f32 * 150.0))
+                .collect();
+        });
+        rig
+    }
+
+    /// The left edge of every item, in z order.
+    fn positions(rig: &Rig) -> Vec<f32> {
+        let canvas = rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .document
+            .canvas();
+        canvas
+            .items
+            .iter()
+            .map(|item| item.transform.pos[0])
+            .collect()
+    }
+
+    /// Whether each item is locked, in z order.
+    fn locked(rig: &Rig) -> Vec<bool> {
+        let canvas = rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .document
+            .canvas();
+        canvas.items.iter().map(|item| item.locked).collect()
+    }
+
+    #[test]
+    fn deleting_the_selection_removes_it_in_one_step() {
+        let mut rig = rig_with_items(3);
+        rig.app.canvas_selection = vec![0, 2];
+
+        rig.app.apply_selection_action(SelectionAction::Delete);
+
+        assert_eq!(positions(&rig), [150.0]);
+        assert_eq!(rig.app.canvas_selection.len(), 0);
+        assert!(
+            rig.app.canvas_autosave.is_pending(),
+            "the autosave is armed"
+        );
+        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
+
+        rig.app.undo_canvas();
+        assert_eq!(positions(&rig), [0.0, 150.0, 300.0]);
+        rig.app.redo_canvas();
+        assert_eq!(positions(&rig), [150.0]);
+    }
+
+    #[test]
+    fn duplicating_the_selection_selects_the_copies() {
+        let mut rig = rig_with_items(1);
+        rig.app.canvas_selection = vec![0];
+
+        rig.app.apply_selection_action(SelectionAction::Duplicate);
+
+        {
+            let items = &rig
+                .app
+                .canvas
+                .as_ref()
+                .expect("the canvas opens")
+                .document
+                .canvas()
+                .items;
+            assert_eq!(items.len(), 2);
+            assert_eq!(items[1].transform.pos, [20.0, 20.0]);
+        }
+        assert_eq!(rig.app.canvas_selection, vec![1]);
+
+        rig.app.undo_canvas();
+        assert!(rig.app.canvas_selection.is_empty(), "the copies are gone");
+        assert_eq!(
+            rig.app
+                .canvas
+                .as_ref()
+                .expect("the canvas opens")
+                .document
+                .canvas()
+                .items
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn the_front_and_back_actions_reorder_the_selection() {
+        let mut rig = rig_with_items(3);
+        rig.app.canvas_selection = vec![0, 1];
+        rig.app.apply_selection_action(SelectionAction::BringFront);
+        assert_eq!(positions(&rig), [300.0, 0.0, 150.0]);
+        assert_eq!(rig.app.canvas_selection, vec![1, 2]);
+        rig.app.undo_canvas();
+        assert_eq!(positions(&rig), [0.0, 150.0, 300.0]);
+        assert_eq!(
+            rig.app.canvas_selection.len(),
+            0,
+            "an undo drops the index-based selection"
+        );
+
+        rig.app.canvas_selection = vec![1, 2];
+        rig.app.apply_selection_action(SelectionAction::SendBack);
+        assert_eq!(positions(&rig), [150.0, 300.0, 0.0]);
+        assert_eq!(rig.app.canvas_selection, vec![0, 1]);
+    }
+
+    #[test]
+    fn a_reorder_that_changes_nothing_records_no_step() {
+        let mut rig = rig_with_items(3);
+        // The last item is already at the front.
+        rig.app.canvas_selection = vec![2];
+        rig.app.apply_selection_action(SelectionAction::BringFront);
+        assert_eq!(positions(&rig), [0.0, 150.0, 300.0]);
+        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Saved);
+        // No step was added, so undo removes the seed itself.
+        rig.app.undo_canvas();
+        assert_eq!(positions(&rig).len(), 0);
+    }
+
+    #[test]
+    fn flipping_the_selection_is_one_display_only_step() {
+        let mut rig = rig_with_items(2);
+        rig.app.canvas_selection = vec![0];
+
+        rig.app.apply_selection_action(SelectionAction::FlipH);
+
+        let flipped = |rig: &Rig| -> Vec<bool> {
+            let canvas = rig
+                .app
+                .canvas
+                .as_ref()
+                .expect("the canvas opens")
+                .document
+                .canvas();
+            canvas
+                .items
+                .iter()
+                .map(|item| item.transform.flip_h)
+                .collect()
+        };
+        assert_eq!(flipped(&rig), [true, false]);
+        rig.app.undo_canvas();
+        assert_eq!(flipped(&rig), [false, false]);
+        rig.app.redo_canvas();
+        assert_eq!(flipped(&rig), [true, false]);
+    }
+
+    #[test]
+    fn locking_toggles_the_whole_selection() {
+        let mut rig = rig_with_items(2);
+        rig.app.canvas_selection = vec![0, 1];
+
+        rig.app.apply_selection_action(SelectionAction::ToggleLock);
+        assert_eq!(locked(&rig), [true, true]);
+
+        rig.app.apply_selection_action(SelectionAction::ToggleLock);
+        assert_eq!(locked(&rig), [false, false]);
+
+        // Each toggle is its own undo step.
+        rig.app.undo_canvas();
+        assert_eq!(locked(&rig), [true, true]);
+    }
+}

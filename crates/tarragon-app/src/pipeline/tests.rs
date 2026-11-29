@@ -417,6 +417,8 @@ fn the_consumer_drops_a_result_of_an_old_generation() {
         generation,
         key: PathBuf::from(name),
         outcome: Ok(RgbaImage::new(1, 1)),
+        tier: tarragon_core::tier::Tier::Thumb320,
+        tier_image: None,
         dimensions: None,
     };
     tx.send(make(1, "old")).expect("send");
@@ -539,6 +541,8 @@ fn drain_returns_at_most_max_current_results() {
             generation: u64::from(index != 0),
             key: PathBuf::from(format!("{index}")),
             outcome: Ok(RgbaImage::new(1, 1)),
+            tier: tarragon_core::tier::Tier::Thumb320,
+            tier_image: None,
             dimensions: None,
         })
         .expect("send");
@@ -913,6 +917,7 @@ fn a_panicking_extraction_still_gives_the_thumbnail() {
     assert!(db.auto_colored_paths().expect("list").is_empty());
 }
 
+mod canvas;
 mod counters;
 mod drain;
 mod failure_log;

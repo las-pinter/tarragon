@@ -18,7 +18,7 @@ pub mod temp;
 #[cfg(all(test, windows))]
 mod test_links;
 
-pub use codec::thumb_image;
+pub use codec::{full_image, image_for_tier, thumb_image};
 
 /// A cache store error.
 #[derive(Debug, thiserror::Error)]

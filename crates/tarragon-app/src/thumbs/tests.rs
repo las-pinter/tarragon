@@ -3,10 +3,11 @@ use std::time::Instant;
 use image::{DynamicImage, RgbaImage};
 use tarragon_cache::store::CacheStore;
 use tarragon_core::sorting::SortMode;
+use tarragon_core::tier::Tier;
 use tarragon_db::Database;
 
 use super::*;
-use crate::pipeline::Config;
+use crate::pipeline::{Config, ThumbResult};
 
 /// A temp folder that removes itself on drop.
 pub(super) struct TempDir(pub(super) PathBuf);
@@ -365,4 +366,62 @@ fn navigate_to_the_shown_folder_cancels_the_waiting_one() {
     rig.thumbs.navigate(a.clone());
     assert!(rig.thumbs.is_idle());
     assert_eq!(rig.gallery.folder(), Some(a.as_path()));
+}
+
+#[test]
+fn a_higher_tier_canvas_result_still_feeds_the_gallery_a_320_image() {
+    let result = ThumbResult {
+        generation: 7,
+        key: PathBuf::from("/refs/art.png"),
+        outcome: Ok(RgbaImage::new(4, 4)),
+        tier: Tier::Preview1024,
+        tier_image: Some(RgbaImage::new(8, 6)),
+        dimensions: Some((64, 48)),
+    };
+
+    let (canvas, feed) = route(result, true);
+
+    let canvas = canvas.expect("a canvas result");
+    assert_eq!(canvas.tier, Tier::Preview1024);
+    assert_eq!(canvas.image.expect("the tier image").dimensions(), (8, 6));
+    assert_eq!(feed.tier, Tier::Thumb320);
+    assert!(feed.tier_image.is_none());
+    assert_eq!(feed.dimensions, Some((64, 48)));
+    assert_eq!(feed.outcome.expect("the 320 image").dimensions(), (4, 4));
+}
+
+#[test]
+fn a_result_the_canvas_does_not_paint_goes_to_the_gallery_alone() {
+    let result = ThumbResult {
+        generation: 7,
+        key: PathBuf::from("/refs/art.png"),
+        outcome: Ok(RgbaImage::new(4, 4)),
+        tier: Tier::Preview1024,
+        tier_image: Some(RgbaImage::new(8, 6)),
+        dimensions: None,
+    };
+
+    let (canvas, feed) = route(result, false);
+
+    assert!(canvas.is_none());
+    assert_eq!(feed.tier, Tier::Preview1024);
+    assert!(feed.tier_image.is_some());
+}
+
+#[test]
+fn a_320_canvas_result_reaches_both_sinks() {
+    let result = ThumbResult {
+        generation: 7,
+        key: PathBuf::from("/refs/art.png"),
+        outcome: Ok(RgbaImage::new(4, 4)),
+        tier: Tier::Thumb320,
+        tier_image: None,
+        dimensions: None,
+    };
+
+    let (canvas, feed) = route(result, true);
+
+    let canvas = canvas.expect("a canvas result");
+    assert_eq!(canvas.image.expect("the image").dimensions(), (4, 4));
+    assert!(feed.outcome.is_ok());
 }

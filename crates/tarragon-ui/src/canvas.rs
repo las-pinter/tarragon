@@ -86,6 +86,24 @@ pub enum CanvasEvent {
     Open(PathBuf),
 }
 
+/// One image the board paints, in scene points.
+#[derive(Clone)]
+pub struct CanvasImageRow {
+    /// The source file.
+    pub path: PathBuf,
+    /// The frame before rotation.
+    pub rect: Rect,
+    /// Clockwise rotation in radians about the frame centre.
+    pub rotation: f32,
+    /// The part of the texture to show, with flips already applied. A flipped
+    /// axis has its min and max swapped.
+    pub uv: Rect,
+    /// Whether the source file is gone.
+    pub missing: bool,
+    /// The texture at the wanted tier, once one arrived.
+    pub texture: Option<egui::TextureHandle>,
+}
+
 /// The Canvas workspace.
 pub struct CanvasView {
     /// The canvases the side panel lists.
@@ -100,6 +118,8 @@ pub struct CanvasView {
     zoom: f32,
     /// The choices since the last call.
     events: Vec<CanvasEvent>,
+    /// The images the board paints, in z order.
+    images: Vec<CanvasImageRow>,
 }
 
 impl CanvasView {
@@ -114,6 +134,7 @@ impl CanvasView {
             scene,
             zoom: 1.0,
             events: Vec::new(),
+            images: Vec::new(),
         }
     }
 
@@ -257,16 +278,21 @@ impl CanvasView {
         response.on_hover_cursor(CursorIcon::PointingHand)
     }
 
-    /// The zoom of the last frame, as a scale.
-    #[cfg(test)]
-    fn zoom(&self) -> f32 {
-        self.zoom
+    /// Replace the images the board paints, in z order.
+    pub fn set_images(&mut self, images: Vec<CanvasImageRow>) {
+        self.images = images;
     }
 
     /// The visible board area, in scene points.
-    #[cfg(test)]
-    fn scene_rect(&self) -> Rect {
+    #[must_use]
+    pub fn visible_scene(&self) -> Rect {
         self.scene
+    }
+
+    /// The zoom of the last frame, as a scale.
+    #[must_use]
+    pub fn zoom(&self) -> f32 {
+        self.zoom
     }
 
     /// Replace the visible board area, for a test.

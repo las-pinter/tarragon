@@ -43,6 +43,11 @@ impl App {
         if workspace != self.seen_workspace {
             self.seen_workspace = workspace;
             self.canvas_rows_ready = false;
+            if workspace == Workspace::Gallery {
+                // The tile menu's "Add to canvas" submenu needs the names
+                // before the Canvases view is opened.
+                self.refresh_canvas_rows();
+            }
         }
         if self.apply_canvas_events(ctx) {
             // The shell painted before these choices ran.
@@ -164,18 +169,26 @@ impl App {
         }
     }
 
-    /// Read the store's list into the view. A failed read keeps the shown list.
-    fn refresh_canvas_rows(&mut self) {
-        let rows = match self.canvas_store.list() {
-            Ok(entries) => entries
-                .into_iter()
-                .map(|entry| CanvasRow::new(entry.path, entry.name, entry.missing))
-                .collect(),
+    /// Read the store's list into the view and the tile menu. A failed read
+    /// keeps the shown list.
+    pub(super) fn refresh_canvas_rows(&mut self) {
+        let entries = match self.canvas_store.list() {
+            Ok(entries) => entries,
             Err(error) => {
                 tracing::warn!("cannot list the canvases: {error}");
                 return;
             }
         };
+        let rows = entries
+            .iter()
+            .map(|entry| CanvasRow::new(entry.path.clone(), entry.name.clone(), entry.missing))
+            .collect();
+        let choices = entries
+            .into_iter()
+            .filter(|entry| !entry.missing)
+            .map(|entry| (entry.path, entry.name))
+            .collect();
+        self.shell.gallery_mut().set_canvas_choices(choices);
         self.shell.canvas_mut().set_rows(rows);
     }
 
@@ -220,6 +233,11 @@ impl App {
         if !self.canvas_autosave.take_due(Instant::now()) {
             return;
         }
+        self.save_open_canvas(ctx);
+    }
+
+    /// Write the open canvas now and set the save mark to match.
+    fn save_open_canvas(&mut self, ctx: &Context) {
         let Some(open) = &self.canvas else {
             return;
         };
@@ -234,6 +252,23 @@ impl App {
                 self.canvas_autosave.mark(Instant::now());
             }
         }
+        ctx.request_repaint();
+    }
+
+    /// Add the Gallery's selection to a canvas: open it, append the images
+    /// under its content, save at once, and switch to the canvas.
+    pub(super) fn add_to_canvas(&mut self, ctx: &Context, canvas: &Path, paths: Vec<PathBuf>) {
+        self.open_canvas(canvas);
+        if self.canvas.is_none() {
+            self.notify(ctx, "Cannot open the canvas".to_owned());
+            return;
+        }
+        if !self.append_images(paths) {
+            self.notify(ctx, "No image could be added".to_owned());
+            return;
+        }
+        self.save_open_canvas(ctx);
+        self.shell.set_workspace(Workspace::Canvases);
         ctx.request_repaint();
     }
 }

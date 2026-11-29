@@ -1,28 +1,26 @@
-//! The canvas image strip: its folder, its file listing, its thumbnails, and
-//! the drops that put images on the board.
+//! The canvas image strip: its folder, its file listing, and its thumbnails.
+//! The drops that put images on the board live in `strip::drop`.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
-use std::time::Instant;
 
 use eframe::egui::Context;
-use tarragon_canvas::{Document, ImageSource, Item, ItemKind, Placement, Transform, drop_grid};
 use tarragon_core::format::is_supported;
 use tarragon_core::path_key::path_key;
 use tarragon_db::Database;
-use tarragon_ui::canvas::{SaveState, StripItem};
+use tarragon_ui::canvas::StripItem;
 
 use super::App;
 use crate::sidebar;
+
+mod drop;
 
 /// The settings key that holds the picked strip folder. Empty or absent means
 /// the strip follows the Gallery.
 pub(super) const KEY: &str = "canvas_strip_folder";
 /// The most files one strip listing keeps.
 const LIST_LIMIT: usize = 1000;
-/// The aspect a file with no known size is dropped with.
-const UNKNOWN_ASPECT: f32 = 1.0;
 
 /// The picked strip folder from the settings, or none.
 pub(crate) fn read_override(db: &Database) -> Option<PathBuf> {
@@ -143,78 +141,6 @@ impl App {
         self.canvas_strip.paths.clear();
         self.canvas_strip.listing = None;
     }
-
-    /// Put the dropped files on the open canvas in a tidy grid at `at`.
-    pub(super) fn drop_images(&mut self, at: [f32; 2], paths: Vec<PathBuf>) {
-        // No canvas open means no place for the files, and no header reads.
-        if self.canvas.is_none() {
-            return;
-        }
-        let files: Vec<PathBuf> = paths
-            .into_iter()
-            .filter(|path| {
-                // A path that is not UTF-8 cannot be stored in a canvas.
-                path.is_file() && path.to_str().is_some() && is_supported(path)
-            })
-            .collect();
-        if files.is_empty() {
-            return;
-        }
-        let aspects: Vec<f32> = files.iter().map(|path| aspect_of(&self.db, path)).collect();
-        let Some(open) = &mut self.canvas else {
-            return;
-        };
-        let placements = drop_grid(at, &aspects);
-        add_images(&mut open.document, &files, &placements);
-        self.canvas_autosave.mark(Instant::now());
-        self.shell.canvas_mut().set_save_state(SaveState::Unsaved);
-    }
-}
-
-/// The width over height of a source file, from its row or its header.
-fn aspect_of(db: &Database, path: &Path) -> f32 {
-    if let Ok(Some(row)) = db.thumbnail(&path_key(path))
-        && row.width > 0
-        && row.height > 0
-    {
-        return aspect_of_size(row.width, row.height);
-    }
-    image::image_dimensions(path).map_or(UNKNOWN_ASPECT, |(width, height)| {
-        aspect_of_size(width, height)
-    })
-}
-
-/// The width over height of a pixel size.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "an image side is far below the f32 mantissa limit"
-)]
-fn aspect_of_size(width: u32, height: u32) -> f32 {
-    if height == 0 {
-        UNKNOWN_ASPECT
-    } else {
-        width as f32 / height as f32
-    }
-}
-
-/// Put one image item per file on the canvas at the dropped placements.
-fn add_images(document: &mut Document, files: &[PathBuf], placements: &[Placement]) {
-    document.edit(|canvas| {
-        for (file, placement) in files.iter().zip(placements) {
-            let Some(text) = file.to_str() else {
-                continue;
-            };
-            canvas.items.push(Item {
-                transform: Transform::new(placement.pos, placement.size),
-                locked: false,
-                kind: ItemKind::Image {
-                    source: ImageSource::Path {
-                        path: text.to_owned(),
-                    },
-                },
-            });
-        }
-    });
 }
 
 /// List the supported image files of `folder` on a thread, sorted by file
@@ -251,12 +177,10 @@ fn list_images(folder: &Path) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use tarragon_canvas::{Canvas, Document, ImageSource, ItemKind};
-
-    use super::{add_images, list_images, read_override};
+    use super::{list_images, read_override};
 
     /// A temporary folder that removes itself on drop.
     struct TempDir(PathBuf);
@@ -298,26 +222,6 @@ mod tests {
         assert_eq!(names, ["a.psd", "b.png"]);
     }
 
-    /// A non-UTF-8 file name cannot be stored in a canvas, so it is skipped.
-    #[cfg(unix)]
-    #[test]
-    fn a_path_that_is_not_utf8_puts_no_item() {
-        use std::ffi::OsString;
-        use std::os::unix::ffi::OsStringExt;
-
-        let mut document = Document::new(Canvas::default());
-        let files = [
-            PathBuf::from(OsString::from_vec(b"/refs/\xff.png".to_vec())),
-            PathBuf::from("/refs/two.png"),
-        ];
-        let placements = tarragon_canvas::drop_grid([0.0, 0.0], &[1.0, 1.0]);
-        add_images(&mut document, &files, &placements);
-
-        let items = &document.canvas().items;
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].transform.pos, placements[1].pos);
-    }
-
     #[test]
     fn the_listing_stops_at_its_limit() {
         use super::LIST_LIMIT;
@@ -327,23 +231,6 @@ mod tests {
             dir.take(&format!("{index:04}.png"));
         }
         assert_eq!(list_images(&dir.0).len(), LIST_LIMIT);
-    }
-
-    #[test]
-    fn dropped_images_land_on_the_grid() {
-        let mut document = Document::new(Canvas::default());
-        let files = [
-            PathBuf::from("/refs/one.png"),
-            PathBuf::from("/refs/two.png"),
-        ];
-        let placements = tarragon_canvas::drop_grid([10.0, 20.0], &[2.0, 1.0]);
-        add_images(&mut document, &files, &placements);
-
-        let items = &document.canvas().items;
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].transform.pos, placements[0].pos);
-        assert_eq!(items[0].transform.size, placements[0].size);
-        assert_eq!(items[1].transform.pos, placements[1].pos);
     }
 
     #[test]
@@ -399,65 +286,5 @@ mod tests {
         rig.app.sync_canvas_strip(&rig.ctx);
         assert!(rig.app.canvas_strip.paths.is_empty(), "no stale cells");
         assert_eq!(rig.app.canvas_strip.shown, None);
-    }
-
-    /// A file dropped from the desktop reaches the open canvas.
-    #[test]
-    fn a_dropped_file_lands_on_the_canvas() {
-        #[derive(Debug)]
-        struct Dropped(PathBuf);
-
-        impl eframe::egui::DroppedFile for Dropped {
-            fn path(&self) -> &Path {
-                &self.0
-            }
-
-            fn bytes(&self) -> Result<Vec<u8>, String> {
-                Ok(Vec::new())
-            }
-        }
-
-        use std::sync::Arc;
-
-        use eframe::egui::{Event, Pos2, RawInput, Rect, vec2};
-        use tarragon_ui::shell::Workspace;
-
-        use crate::app::preview_tests::Rig;
-
-        let mut rig = Rig::new(&[], &[], 1);
-        let source = rig.dir.0.join("dropped.png");
-        image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 60, 40, 255]))
-            .save(&source)
-            .expect("write the image");
-        rig.app.create_canvas();
-        assert!(rig.app.canvas.is_some(), "the new canvas opens");
-        rig.app.shell.set_workspace(Workspace::Canvases);
-        // The frame records the board area the drop point maps through.
-        rig.frame(Vec::new());
-
-        let at = Pos2::new(700.0, 500.0);
-        let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 1100.0))),
-            events: vec![Event::PointerMoved(at)],
-            dropped_files: vec![Arc::new(Dropped(source.clone()))],
-            ..Default::default()
-        };
-        rig.frame_input(input);
-
-        let document = &rig
-            .app
-            .canvas
-            .as_ref()
-            .expect("the canvas stays open")
-            .document;
-        let items = &document.canvas().items;
-        assert_eq!(items.len(), 1, "the drop puts one image on the canvas");
-        let ItemKind::Image {
-            source: ImageSource::Path { path },
-        } = &items[0].kind
-        else {
-            panic!("the drop puts an image item on the canvas");
-        };
-        assert_eq!(path, &source.to_string_lossy());
     }
 }

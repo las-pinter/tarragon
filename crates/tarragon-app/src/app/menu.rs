@@ -77,6 +77,9 @@ impl App {
             GridMenuEvent::Duplicate(paths) => self.duplicate(ctx, paths),
             GridMenuEvent::Paste => self.paste(ctx),
             GridMenuEvent::Undo => self.undo_last(ctx),
+            GridMenuEvent::AddToCanvas { canvas, paths } => {
+                self.add_to_canvas(ctx, &canvas, paths);
+            }
             GridMenuEvent::ConfirmedDelete { paths, permanent } => {
                 self.confirmed_delete(ctx, paths, permanent);
             }
@@ -85,7 +88,7 @@ impl App {
 
     /// Show a notice and ask for a frame, because the notice line was drawn
     /// before this call and egui repaints only on input.
-    fn notify(&mut self, ctx: &Context, text: String) {
+    pub(super) fn notify(&mut self, ctx: &Context, text: String) {
         self.shell.gallery_mut().notify(text);
         ctx.request_repaint();
     }

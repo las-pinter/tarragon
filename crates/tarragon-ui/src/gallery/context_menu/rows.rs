@@ -17,6 +17,8 @@ pub(super) enum Kind {
     RegenerateThumbnails,
     /// Add a tag.
     AddTag,
+    /// Add the files to a canvas.
+    AddToCanvas,
     /// Copy the path.
     CopyPath,
     /// Copy the files.
@@ -46,8 +48,8 @@ pub(super) struct Row {
 }
 
 /// The four groups of rows for `count` selected files. Paste works only when
-/// one folder is open.
-pub(super) fn groups(count: usize, paste: bool) -> [Vec<Row>; 4] {
+/// one folder is open; the canvas row only when a canvas exists.
+pub(super) fn groups(count: usize, paste: bool, canvases: bool) -> [Vec<Row>; 4] {
     let many = count > 1;
     let row = |kind, label: &str, shortcut, enabled| Row {
         kind,
@@ -83,6 +85,7 @@ pub(super) fn groups(count: usize, paste: bool) -> [Vec<Row>; 4] {
         vec![
             row(Kind::RegenerateThumbnails, &regenerate, "", true),
             row(Kind::AddTag, "Add tag...", "", true),
+            row(Kind::AddToCanvas, "Add to canvas", "", canvases),
             row(Kind::CopyPath, "Copy path", "", !many),
         ],
         vec![
@@ -120,6 +123,8 @@ pub(super) fn event(kind: Kind, paths: Vec<PathBuf>, pos: Pos2) -> Option<GridMe
         Kind::ShowInFileManager => first.map(GridMenuEvent::ShowInFileManager),
         Kind::RegenerateThumbnails => Some(GridMenuEvent::RegenerateThumbnails(paths)),
         Kind::AddTag => Some(GridMenuEvent::AddTag { pos, paths }),
+        // The submenu names the canvas, so it raises the event itself.
+        Kind::AddToCanvas => None,
         Kind::CopyPath => first.map(GridMenuEvent::CopyPath),
         Kind::Copy => Some(GridMenuEvent::Copy(paths)),
         Kind::Duplicate => Some(GridMenuEvent::Duplicate(paths)),

@@ -167,6 +167,36 @@ fn a_right_click_on_a_selected_tile_keeps_the_selection() {
 }
 
 #[test]
+fn the_canvas_submenu_adds_the_selected_tile() {
+    let (ctx, mut gallery) = setup();
+    gallery.set_canvas_choices(vec![
+        (PathBuf::from("/canvases/Board.tcanvas"), "Board".to_owned()),
+        (PathBuf::from("/canvases/Story.tcanvas"), "Story".to_owned()),
+    ]);
+    let (_, seen) = right_click(&ctx, &mut gallery, 0);
+    let paths = gallery.selected_paths();
+    assert_eq!(paths.len(), 1);
+
+    let seen = click_row(&ctx, &mut gallery, &seen, "Add to canvas");
+    assert!(
+        seen.iter().any(|(text, ..)| text == "Board")
+            && seen.iter().any(|(text, ..)| text == "Story"),
+        "the submenu lists the canvases"
+    );
+
+    let seen = click_row(&ctx, &mut gallery, &seen, "Story");
+    let events = gallery.take_menu_events();
+    assert_eq!(
+        events,
+        [GridMenuEvent::AddToCanvas {
+            canvas: PathBuf::from("/canvases/Story.tcanvas"),
+            paths,
+        }]
+    );
+    assert!(!menu_shows(&seen), "the menu closes after a choice");
+}
+
+#[test]
 fn one_selected_tile_gives_the_labels_in_four_groups() {
     let (ctx, mut gallery) = setup();
     let (_, seen) = right_click(&ctx, &mut gallery, 0);
@@ -175,6 +205,7 @@ fn one_selected_tile_gives_the_labels_in_four_groups() {
         "Show in file manager",
         "Regenerate Thumbnail",
         "Add tag...",
+        "Add to canvas",
         "Copy path",
         "Copy",
         "Paste",
@@ -197,10 +228,10 @@ fn one_selected_tile_gives_the_labels_in_four_groups() {
     // A separator widens the gap before the first row of a group: Regenerate
     // Thumbnail, Copy, Delete.
     let row = gaps[3];
-    for after in [2, 5, 9] {
+    for after in [2, 6, 10] {
         assert!(gaps[after] > row + 1.0, "no separator before row {after}");
     }
-    for plain in [1, 3, 4, 6, 7, 8, 10] {
+    for plain in [1, 3, 4, 5, 7, 8, 9, 11] {
         assert!((gaps[plain] - row).abs() < 0.5, "extra gap at row {plain}");
     }
 }

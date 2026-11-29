@@ -144,6 +144,8 @@ pub struct Gallery {
     delete: Option<delete_dialog::DeleteDialog>,
     /// The tag picker, or none while it is closed.
     tag_picker: Option<tag_picker::TagPicker>,
+    /// The canvases the "Add to canvas" submenu offers: their files and names.
+    canvas_choices: Vec<(PathBuf, String)>,
 }
 
 impl Gallery {
@@ -190,7 +192,13 @@ impl Gallery {
             rename: None,
             delete: None,
             tag_picker: None,
+            canvas_choices: Vec::new(),
         }
+    }
+
+    /// Replace the canvases the "Add to canvas" submenu offers.
+    pub fn set_canvas_choices(&mut self, choices: Vec<(PathBuf, String)>) {
+        self.canvas_choices = choices;
     }
 
     /// Replace the items, cache their names, and sort them.

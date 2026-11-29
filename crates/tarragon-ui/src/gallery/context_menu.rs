@@ -2,19 +2,21 @@
 
 use std::path::PathBuf;
 
-use egui::{Align2, Area, FontId, Id, Key, Modifiers, Order, Pos2, Sense, Ui, vec2};
+use egui::{Align2, Area, FontId, Id, Key, Modifiers, Order, Pos2, Rect, Sense, Ui, vec2};
 
 use super::{Gallery, Scope};
 use crate::grid::CellClick;
 use crate::popup::{menu_frame, row_frame, text_width};
 use crate::tokens;
-use rows::{Row, empty_groups, event, groups};
+use rows::{Kind, Row, empty_groups, event, groups};
 
 mod grid_key;
 mod rows;
 
 /// The id of the menu area.
 const MENU_ID: &str = "tarragon-tile-menu";
+/// The id of the canvas submenu area.
+const SUBMENU_ID: &str = "tarragon-tile-menu-canvas";
 
 /// The height of the line between two groups: a 1 point rule with 4 points of
 /// margin either side.
@@ -73,6 +75,13 @@ pub enum GridMenuEvent {
     Delete(Vec<PathBuf>),
     /// Delete the files with no way back.
     DeletePermanently(Vec<PathBuf>),
+    /// Add the files to the canvas at `canvas`.
+    AddToCanvas {
+        /// The canvas file the submenu named.
+        canvas: PathBuf,
+        /// The files to add.
+        paths: Vec<PathBuf>,
+    },
     /// The user confirmed a delete in the dialog. The files are the ones the
     /// dialog showed. `permanent` is set to delete with no way back.
     ConfirmedDelete {
@@ -98,6 +107,8 @@ pub(super) struct TileMenu {
     pub(super) undo_available: bool,
     /// The choices since the last take.
     events: Vec<GridMenuEvent>,
+    /// The open canvas submenu: where it hangs and the files it would add.
+    submenu: Option<(Rect, Vec<PathBuf>)>,
 }
 
 impl TileMenu {
@@ -107,8 +118,9 @@ impl TileMenu {
     }
 }
 
-/// Draw one row `width` wide. Returns whether an enabled row was clicked.
-fn draw_row(ui: &mut Ui, row: &Row, width: f32) -> bool {
+/// Draw one row `width` wide. Returns whether an enabled row was clicked, and
+/// the row rect.
+fn draw_row(ui: &mut Ui, row: &Row, width: f32) -> (bool, Rect) {
     let (rect, clicked, color) = if row.enabled {
         let (rect, response, color) = row_frame(ui, width);
         (rect, response.clicked(), color)
@@ -133,7 +145,7 @@ fn draw_row(ui: &mut Ui, row: &Row, width: f32) -> bool {
         font,
         tokens::TEXT_TERTIARY,
     );
-    clicked
+    (clicked, rect)
 }
 
 impl Gallery {
@@ -153,6 +165,7 @@ impl Gallery {
         self.tile_menu.open_at = Some(pos);
         self.tile_menu.empty_space = false;
         self.tile_menu.from_card = false;
+        self.tile_menu.submenu = None;
         self.tile_menu.revision = self.selection_revision;
     }
 
@@ -169,6 +182,7 @@ impl Gallery {
         self.tile_menu.open_at = Some(pos);
         self.tile_menu.empty_space = true;
         self.tile_menu.from_card = false;
+        self.tile_menu.submenu = None;
         self.tile_menu.revision = self.selection_revision;
         true
     }
@@ -176,10 +190,12 @@ impl Gallery {
     /// Close the tile menu with no event.
     pub(super) fn close_tile_menu(&mut self) {
         self.tile_menu.open_at = None;
+        self.tile_menu.submenu = None;
     }
 
     /// Draw the tile menu while it is open. A click on an enabled row queues its
-    /// event and closes the menu. Escape or a press outside closes it with no
+    /// event and closes the menu, except the row that opens the canvas
+    /// submenu, which keeps the menu open. Escape or a press outside closes it with no
     /// event. A change of the selected files under the open menu closes it
     /// too, so a click never acts on files the user did not see.
     pub(super) fn show_tile_menu(&mut self, ui: &Ui) {
@@ -204,7 +220,7 @@ impl Gallery {
         let groups = if empty_space {
             empty_groups(paste)
         } else {
-            Vec::from(groups(count, paste))
+            Vec::from(groups(count, paste, !self.canvas_choices.is_empty()))
         };
         let bounds = ui.ctx().content_rect().shrink(tokens::MENU_EDGE_MARGIN);
         let area = Area::new(Id::new(MENU_ID))
@@ -230,8 +246,9 @@ impl Gallery {
                                 ui.add(egui::Separator::default().spacing(SEPARATOR));
                             }
                             for row in group {
-                                if draw_row(ui, row, width) {
-                                    chosen = Some(row.kind);
+                                let (clicked, rect) = draw_row(ui, row, width);
+                                if clicked {
+                                    chosen = Some((row.kind, rect));
                                 }
                             }
                         }
@@ -239,29 +256,96 @@ impl Gallery {
                     })
                     .inner
             });
-        if let Some(kind) = area.inner {
-            self.close_tile_menu();
-            let paths = if empty_space {
-                Vec::new()
+        if let Some((kind, row_rect)) = area.inner {
+            if kind == Kind::AddToCanvas {
+                // Keep the menu open and hang the canvas list beside the row.
+                let paths = if empty_space {
+                    Vec::new()
+                } else {
+                    self.selected_paths()
+                };
+                self.tile_menu.submenu = Some((row_rect, paths));
             } else {
-                self.selected_paths()
-            };
-            if let Some(event) = event(kind, paths, pos) {
-                self.tile_menu.events.push(event);
+                self.close_tile_menu();
+                let paths = if empty_space {
+                    Vec::new()
+                } else {
+                    self.selected_paths()
+                };
+                if let Some(event) = event(kind, paths, pos) {
+                    self.tile_menu.events.push(event);
+                }
+                return;
             }
+        }
+
+        let (add_to, submenu_rect) = self.show_canvas_submenu(ui, bounds);
+        if let Some((canvas, paths)) = add_to {
+            self.close_tile_menu();
+            self.tile_menu
+                .events
+                .push(GridMenuEvent::AddToCanvas { canvas, paths });
             return;
         }
         let escape = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         let outside = ui.input(|input| {
             input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|at| !area.response.rect.contains(at))
+                && input.pointer.interact_pos().is_some_and(|at| {
+                    !area.response.rect.contains(at) && !submenu_rect.contains(at)
+                })
         });
         if escape || outside {
             self.close_tile_menu();
         }
+    }
+
+    /// Draw the canvas submenu beside the "Add to canvas" row. Returns the
+    /// chosen canvas with the files to add, and the submenu rect.
+    fn show_canvas_submenu(
+        &self,
+        ui: &Ui,
+        bounds: Rect,
+    ) -> (Option<(PathBuf, Vec<PathBuf>)>, Rect) {
+        let Some((row_rect, paths)) = self.tile_menu.submenu.clone() else {
+            return (None, Rect::NOTHING);
+        };
+        let at = row_rect.right_top() + vec2(tokens::SPACING_XS, 0.0);
+        let gap = tokens::SPACING_L;
+        let width = self
+            .canvas_choices
+            .iter()
+            .map(|(_, name)| text_width(ui, name) + gap)
+            .fold(0.0, f32::max)
+            + 2.0 * tokens::MENU_ROW_PAD_X;
+        let choices = &self.canvas_choices;
+        let area = Area::new(Id::new(SUBMENU_ID))
+            .order(Order::Foreground)
+            .fixed_pos(at)
+            .constrain_to(bounds)
+            .show(ui.ctx(), |ui| {
+                menu_frame()
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let mut picked = None;
+                        for (path, name) in choices {
+                            let (rect, response, color) = row_frame(ui, width);
+                            ui.painter().text(
+                                rect.left_center() + vec2(tokens::MENU_ROW_PAD_X, 0.0),
+                                Align2::LEFT_CENTER,
+                                name,
+                                FontId::proportional(tokens::SIZE_BODY),
+                                color,
+                            );
+                            if response.clicked() {
+                                picked = Some(path.clone());
+                            }
+                        }
+                        picked
+                    })
+                    .inner
+            });
+        let choice = area.inner.map(|canvas| (canvas, paths));
+        (choice, area.response.rect)
     }
 
     /// Return the choices the user made in the tile menu, and clear them.

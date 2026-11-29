@@ -13,10 +13,15 @@ use tarragon_ui::canvas::{CanvasEvent, CanvasRow, SaveState};
 use tarragon_ui::shell::Workspace;
 
 use super::App;
-use crate::canvas::autosave::Autosave;
+use super::prefs::ask_folder;
+use crate::canvas::autosave::{AUTOSAVE_DELAY, Autosave};
 use crate::canvas::files::file_name;
+use crate::picker::Purpose;
 
+mod strip;
 mod textures;
+
+pub(super) use self::strip::{StripState, read_override};
 
 /// The open canvas and the file it came from.
 pub(super) struct OpenCanvas {
@@ -31,15 +36,15 @@ pub(super) struct CanvasTexture {
 }
 
 impl App {
-    /// Keep the canvas list, the open document, and its textures in step with
-    /// the shell.
+    /// Keep the canvas list, the open document, the strip, and the textures
+    /// in step with the shell.
     pub(super) fn sync_canvases(&mut self, ctx: &Context) {
         let workspace = self.shell.workspace();
         if workspace != self.seen_workspace {
             self.seen_workspace = workspace;
             self.canvas_rows_ready = false;
         }
-        if self.apply_canvas_events() {
+        if self.apply_canvas_events(ctx) {
             // The shell painted before these choices ran.
             ctx.request_repaint();
         }
@@ -49,23 +54,69 @@ impl App {
             ctx.request_repaint();
         }
         self.sync_canvas_generation();
+        if workspace == Workspace::Canvases {
+            // The Gallery workspace draws no strip, so it pays no cost for it.
+            self.sync_canvas_strip(ctx);
+        }
         self.take_canvas_results(ctx);
         self.request_canvas_textures(ctx);
         self.publish_canvas_images();
+        self.take_file_drops(ctx);
         self.save_canvas_due(ctx);
+        if self.canvas_autosave.is_pending() {
+            // No input follows an edit, so the due save needs a frame.
+            ctx.request_repaint_after(AUTOSAVE_DELAY);
+        }
     }
 
     /// Take the choices the Canvases view reported; true when there were any.
-    fn apply_canvas_events(&mut self) -> bool {
+    fn apply_canvas_events(&mut self, ctx: &Context) -> bool {
         let events = self.shell.take_canvas_events();
         let had = !events.is_empty();
         for event in events {
             match event {
                 CanvasEvent::New => self.create_canvas(),
                 CanvasEvent::Open(path) => self.open_canvas(&path),
+                CanvasEvent::PickStripFolder => {
+                    let start = self.canvas_strip.shown.clone();
+                    ask_folder(ctx, Purpose::CanvasStrip, start);
+                }
+                CanvasEvent::FollowGallery => self.set_strip_folder(None),
+                CanvasEvent::DropImages { paths, at } => {
+                    self.drop_images(at, paths);
+                    ctx.request_repaint();
+                }
             }
         }
         had
+    }
+
+    /// Put files dropped from a file manager on the board at the pointer.
+    ///
+    /// Wayland delivers no file drops, so the strip and the Gallery submenu
+    /// are its intake.
+    fn take_file_drops(&mut self, ctx: &Context) {
+        if self.shell.workspace() != Workspace::Canvases {
+            return;
+        }
+        let dropped: Vec<PathBuf> = ctx.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .map(|file| file.path().to_path_buf())
+                .collect()
+        });
+        if dropped.is_empty() {
+            return;
+        }
+        let Some(position) = ctx.input(|input| input.pointer.latest_pos()) else {
+            return;
+        };
+        if let Some(at) = self.shell.canvas().point_to_scene(position) {
+            self.drop_images(at, dropped);
+            ctx.request_repaint();
+        }
     }
 
     /// Create an empty canvas under a free name and open it.

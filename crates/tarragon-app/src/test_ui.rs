@@ -22,6 +22,22 @@ pub fn frame(ctx: &Context, events: Vec<Event>, run: &mut impl FnMut(&mut Ui)) -
     frame_at(ctx, None, events, run)
 }
 
+/// Draw one frame with a prepared input, for fields such as the dropped files
+/// that `frame` cannot carry.
+pub fn frame_input(ctx: &Context, input: RawInput, run: &mut impl FnMut(&mut Ui)) -> Painted {
+    let out = ctx.run_ui(input, |ui| run(ui));
+    let mut painted = Painted {
+        texts: Vec::new(),
+        swatches: 0,
+        pictures: 0,
+    };
+    for clipped in &out.shapes {
+        tally(&clipped.shape, &mut painted);
+    }
+    out.drop_without_applying_deltas();
+    painted
+}
+
 /// Draw one frame with `events` at input `time` in seconds. With `None`, egui
 /// moves its clock on by one predicted frame, so two clicks in a row fall inside
 /// the double-click window. A later `time` lets a test keep them apart.
@@ -40,17 +56,7 @@ pub fn frame_at(
         events,
         ..Default::default()
     };
-    let out = ctx.run_ui(input, |ui| run(ui));
-    let mut painted = Painted {
-        texts: Vec::new(),
-        swatches: 0,
-        pictures: 0,
-    };
-    for clipped in &out.shapes {
-        tally(&clipped.shape, &mut painted);
-    }
-    out.drop_without_applying_deltas();
-    painted
+    frame_input(ctx, input, run)
 }
 
 /// Count one shape into `painted`. A window groups its shapes in a list, so the

@@ -45,7 +45,7 @@ fn shared(ctx: &Context) -> Shared {
 }
 
 /// Open a dialog for `purpose` at `start`.
-pub(super) fn ask_folder(ctx: &Context, purpose: Purpose, start: Option<PathBuf>) {
+pub(crate) fn ask_folder(ctx: &Context, purpose: Purpose, start: Option<PathBuf>) {
     shared(ctx)
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -71,6 +71,7 @@ impl App {
                 .shell
                 .prefs_mut()
                 .set_cache_dir(path.to_string_lossy().into_owned()),
+            (Purpose::CanvasStrip, Some(path)) => self.set_strip_folder(Some(path)),
             (_, None) => {}
         }
         // The answer lands after the shell drew, and no input event follows.

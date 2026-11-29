@@ -46,6 +46,7 @@ impl CanvasView {
     /// Draw the board, its grid, and the overlays.
     pub(super) fn board(&mut self, ui: &mut Ui) {
         let area = ui.available_rect_before_wrap();
+        self.board_area = area;
         let scene = Scene::new()
             .zoom_range(Rangef::new(MIN_ZOOM, MAX_ZOOM))
             .drag_pan_buttons(DragPanButtons::MIDDLE);
@@ -85,6 +86,23 @@ impl CanvasView {
         paint_grid(ui, area, self.scene);
         self.minimap(ui, area);
         self.zoom_bar(ui, area);
+        self.finish_strip_drag(ui);
+    }
+
+    /// Report a strip drag released over the board.
+    fn finish_strip_drag(&mut self, ui: &mut Ui) {
+        if self.dragging.is_none() || !ui.input(|input| input.pointer.any_released()) {
+            return;
+        }
+        let released = ui.input(|input| input.pointer.latest_pos());
+        if let Some(path) = self.dragging.take()
+            && let Some(at) = released.and_then(|pos| self.point_to_scene(pos))
+        {
+            self.events.push(super::CanvasEvent::DropImages {
+                paths: vec![path],
+                at,
+            });
+        }
     }
 
     /// Fit the content into `area`.

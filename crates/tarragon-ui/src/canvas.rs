@@ -1,8 +1,10 @@
-//! The Canvases workspace: the canvas list on the left and the board.
+//! The Canvases workspace: the canvas list and the image strip on the left,
+//! and the board.
 //!
 //! The board is an infinite `Scene` from 5 % to 800 %, with a dot grid, a
 //! minimap of the visible part, and a zoom bar.
 
+use std::collections::HashSet;
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
@@ -13,10 +15,12 @@ use egui::{
 };
 
 use self::board::BOARD_SIZE;
+use self::strip::STRIP_MIN_HEIGHT;
 use crate::theme::{panel_frame, points};
 use crate::tokens;
 
 pub(super) mod board;
+pub(super) mod strip;
 
 /// The width of the canvas list, in points.
 const LIST_WIDTH: f32 = 260.0;
@@ -78,12 +82,32 @@ impl SaveState {
 }
 
 /// A choice the Canvas workspace reports to the app.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum CanvasEvent {
     /// The user asked for a new canvas.
     New,
     /// The user asked to open the canvas at this path.
     Open(PathBuf),
+    /// The user asked for the strip's folder.
+    PickStripFolder,
+    /// The user asked the strip to follow the Gallery's folder again.
+    FollowGallery,
+    /// Images were dropped on the board at a scene point.
+    DropImages {
+        /// The dropped source files.
+        paths: Vec<PathBuf>,
+        /// The scene point under the pointer.
+        at: [f32; 2],
+    },
+}
+
+/// One image in the strip.
+#[derive(Clone)]
+pub struct StripItem {
+    /// The source file.
+    pub path: PathBuf,
+    /// The 320 thumbnail, once one arrived.
+    pub texture: Option<egui::TextureHandle>,
 }
 
 /// One image the board paints, in scene points.
@@ -120,6 +144,21 @@ pub struct CanvasView {
     events: Vec<CanvasEvent>,
     /// The images the board paints, in z order.
     images: Vec<CanvasImageRow>,
+    /// The folder the strip shows, or none.
+    strip_folder: Option<PathBuf>,
+    /// Whether the strip folder is a picked override.
+    strip_overridden: bool,
+    /// The images the strip shows.
+    strip: Vec<StripItem>,
+    /// The strip cell under a drag.
+    dragging: Option<PathBuf>,
+    /// The strip cells painted in the last frame.
+    strip_visible: HashSet<PathBuf>,
+    /// The strip cell rects of the last frame, for the drag tests.
+    #[cfg(test)]
+    strip_rects: Vec<Rect>,
+    /// The board area of the last frame, in screen points.
+    board_area: Rect,
 }
 
 impl CanvasView {
@@ -135,6 +174,14 @@ impl CanvasView {
             zoom: 1.0,
             events: Vec::new(),
             images: Vec::new(),
+            strip_folder: None,
+            strip_overridden: false,
+            strip: Vec::new(),
+            dragging: None,
+            strip_visible: HashSet::new(),
+            #[cfg(test)]
+            strip_rects: Vec::new(),
+            board_area: Rect::NOTHING,
         }
     }
 
@@ -191,8 +238,11 @@ impl CanvasView {
             .show(ui, |ui| self.board(ui));
     }
 
-    /// Draw the canvas list.
+    /// Draw the canvas list and the image strip.
     fn list(&mut self, ui: &mut Ui) {
+        let total = ui.available_height();
+        let strip_height = (total * 0.5).max(STRIP_MIN_HEIGHT);
+        let list_height = (total - strip_height - f32::from(points(tokens::SPACING_M))).max(120.0);
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new("CANVASES")
@@ -223,22 +273,26 @@ impl CanvasView {
                     .size(tokens::SIZE_BODY)
                     .color(tokens::TEXT_SECONDARY),
             );
-            return;
-        }
-        let rows = self.rows.clone();
-        ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = LIST_ROW_GAP;
-                for (index, row) in rows.into_iter().enumerate() {
-                    let selected = self.selected.as_deref() == Some(row.path.as_path());
-                    let response = Self::draw_row(ui, &row, selected, index);
-                    if response.clicked() {
-                        self.selected = Some(row.path.clone());
-                        self.events.push(CanvasEvent::Open(row.path));
+        } else {
+            let rows = self.rows.clone();
+            ScrollArea::vertical()
+                .id_salt("tarragon-canvas-list")
+                .max_height(list_height)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = LIST_ROW_GAP;
+                    for (index, row) in rows.into_iter().enumerate() {
+                        let selected = self.selected.as_deref() == Some(row.path.as_path());
+                        let response = Self::draw_row(ui, &row, selected, index);
+                        if response.clicked() {
+                            self.selected = Some(row.path.clone());
+                            self.events.push(CanvasEvent::Open(row.path));
+                        }
                     }
-                }
-            });
+                });
+        }
+        ui.add_space(tokens::SPACING_M);
+        self.strip(ui);
     }
 
     /// Draw one canvas row at the full width and report the click.
@@ -283,6 +337,34 @@ impl CanvasView {
         self.images = images;
     }
 
+    /// Set the folder the strip shows and whether it is a picked override.
+    pub fn set_strip_folder(&mut self, folder: Option<PathBuf>, overridden: bool) {
+        self.strip_folder = folder;
+        self.strip_overridden = overridden;
+    }
+
+    /// Replace the images the strip shows.
+    pub fn set_strip(&mut self, strip: Vec<StripItem>) {
+        self.strip = strip;
+    }
+
+    /// The strip cells painted in the last frame.
+    #[must_use]
+    pub fn visible_strip_paths(&self) -> &HashSet<PathBuf> {
+        &self.strip_visible
+    }
+
+    /// The scene point under a screen point, when it lies on the board.
+    #[must_use]
+    pub fn point_to_scene(&self, screen: Pos2) -> Option<[f32; 2]> {
+        if !self.board_area.contains(screen) {
+            return None;
+        }
+        let zoom = self.zoom.max(f32::EPSILON);
+        let point = self.scene.center() + (screen - self.board_area.center()) / zoom;
+        Some([point.x, point.y])
+    }
+
     /// The visible board area, in scene points.
     #[must_use]
     pub fn visible_scene(&self) -> Rect {
@@ -299,6 +381,12 @@ impl CanvasView {
     #[cfg(test)]
     fn set_scene_rect(&mut self, scene: Rect) {
         self.scene = scene;
+    }
+
+    /// The rect of the strip cell at `index` in the last frame, for a test.
+    #[cfg(test)]
+    fn strip_rect(&self, index: usize) -> Rect {
+        self.strip_rects[index]
     }
 }
 

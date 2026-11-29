@@ -1,7 +1,7 @@
 //! Canvas textures: the tier requests, the uploads, and the rows the board
 //! paints.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use eframe::egui::{ColorImage, Context, Rect, TextureOptions, pos2, vec2};
@@ -97,31 +97,61 @@ impl App {
         if self.shell.workspace() != Workspace::Canvases || !self.thumbs.pipeline_idle() {
             return;
         }
-        let Some(open) = &self.canvas else {
-            return;
-        };
         // The tier follows physical pixels, so a scaled display gets the
         // sharper tier it shows.
         let scale = self.shell.canvas().zoom() * ctx.pixels_per_point();
         let visible = self.shell.canvas().visible_scene();
         let visible = visible.expand2(visible.size() * VISIBLE_MARGIN);
-        let mut wanted: Vec<(PathBuf, Tier)> = Vec::new();
-        for item in &open.document.canvas().items {
-            let ItemKind::Image {
-                source: ImageSource::Path { path },
-            } = &item.kind
-            else {
-                continue;
-            };
-            if !item_bounds(item).intersects(visible) {
-                continue;
+        let strip_visible = self.shell.canvas().visible_strip_paths().clone();
+        // One entry per path, at the highest tier any part of the view wants.
+        let mut wanted: HashMap<PathBuf, Tier> = HashMap::new();
+        if let Some(open) = &self.canvas {
+            for item in &open.document.canvas().items {
+                let ItemKind::Image {
+                    source: ImageSource::Path { path },
+                } = &item.kind
+                else {
+                    continue;
+                };
+                if !item_bounds(item).intersects(visible) {
+                    continue;
+                }
+                let path = PathBuf::from(path);
+                let target = wanted_tier(item, scale);
+                if self
+                    .canvas_textures
+                    .get(&path)
+                    .is_some_and(|texture| texture.tier >= target)
+                {
+                    continue;
+                }
+                if self.canvas_inflight.contains(&path)
+                    || self.canvas_missing.contains(&path)
+                    || self
+                        .canvas_failed
+                        .get(&path)
+                        .is_some_and(|tries| *tries >= RETRY_LIMIT)
+                {
+                    continue;
+                }
+                if !path.is_file() {
+                    self.canvas_missing.insert(path);
+                    continue;
+                }
+                let has_texture = self.canvas_textures.contains_key(&path);
+                let tier = first_ask(target, has_texture);
+                wanted
+                    .entry(path)
+                    .and_modify(|wanted| *wanted = (*wanted).max(tier))
+                    .or_insert(tier);
             }
-            let path = PathBuf::from(path);
-            let target = wanted_tier(item, scale);
+        }
+        // The strip loads its 320 tier even with no canvas open.
+        for path in strip_visible {
             if self
                 .canvas_textures
                 .get(&path)
-                .is_some_and(|texture| texture.tier >= target)
+                .is_some_and(|texture| texture.tier >= Tier::Thumb320)
             {
                 continue;
             }
@@ -134,11 +164,10 @@ impl App {
             {
                 continue;
             }
-            if !path.is_file() {
-                self.canvas_missing.insert(path);
-                continue;
-            }
-            wanted.push((path, target));
+            wanted
+                .entry(path)
+                .and_modify(|wanted| *wanted = (*wanted).max(Tier::Thumb320))
+                .or_insert(Tier::Thumb320);
         }
         for (path, tier) in wanted {
             if self.canvas_inflight.len() >= IN_FLIGHT_LIMIT {
@@ -158,9 +187,12 @@ impl App {
     /// which paths belong to the canvas. Only a visible image keeps its
     /// texture hot, so the budget drops off-screen ones first.
     pub(super) fn publish_canvas_images(&mut self) {
+        let strip_visible = self.shell.canvas().visible_strip_paths().clone();
         let Some(open) = &self.canvas else {
             self.shell.canvas_mut().set_images(Vec::new());
-            self.thumbs.set_canvas_keys(HashSet::new());
+            let mut keys = strip_visible;
+            keys.extend(self.canvas_inflight.iter().cloned());
+            self.thumbs.set_canvas_keys(keys);
             return;
         };
         let on_canvas = self.shell.workspace() == Workspace::Canvases;
@@ -196,6 +228,10 @@ impl App {
             });
         }
         self.shell.canvas_mut().set_images(rows);
+        // A result can arrive for a path whose row is already gone; the strip
+        // cells and the in-flight set still name it.
+        keys.extend(strip_visible);
+        keys.extend(self.canvas_inflight.iter().cloned());
         self.thumbs.set_canvas_keys(keys);
     }
 }
@@ -204,6 +240,16 @@ impl App {
 /// higher tier wins; a lower or equal one that arrives later is dropped.
 fn takes_over(existing: Option<Tier>, incoming: Tier) -> bool {
     existing.is_none_or(|tier| tier < incoming)
+}
+
+/// The tier to ask for first: the 320 image when the item needs more, so the
+/// board paints at once and the sharper tier follows.
+fn first_ask(target: Tier, has_texture: bool) -> Tier {
+    if !has_texture && target > Tier::Thumb320 {
+        Tier::Thumb320
+    } else {
+        target
+    }
 }
 
 /// The tier an image item needs at `scale`, in physical pixels per scene
@@ -260,7 +306,7 @@ mod tests {
     use tarragon_canvas::{Crop, ImageSource, Item, ItemKind, Transform};
     use tarragon_core::tier::Tier;
 
-    use super::{row_uv, takes_over, wanted_tier};
+    use super::{first_ask, row_uv, takes_over, wanted_tier};
 
     fn image(size: [f32; 2]) -> Item {
         Item {
@@ -286,6 +332,15 @@ mod tests {
         let tall = image([100.0, 800.0]);
         assert_eq!(wanted_tier(&tall, 0.25), Tier::Thumb320);
         assert_eq!(wanted_tier(&tall, 0.5), Tier::Preview1024);
+    }
+
+    #[test]
+    fn the_first_ask_of_a_missing_texture_is_the_320_tier() {
+        assert_eq!(first_ask(Tier::Thumb320, false), Tier::Thumb320);
+        assert_eq!(first_ask(Tier::Preview1024, false), Tier::Thumb320);
+        assert_eq!(first_ask(Tier::Full, false), Tier::Thumb320);
+        assert_eq!(first_ask(Tier::Preview1024, true), Tier::Preview1024);
+        assert_eq!(first_ask(Tier::Full, true), Tier::Full);
     }
 
     #[test]

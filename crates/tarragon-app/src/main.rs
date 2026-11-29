@@ -2,7 +2,10 @@
 
 mod app;
 mod app_names;
-#[allow(dead_code, reason = "the store has no caller yet")]
+#[allow(
+    dead_code,
+    reason = "rename, duplicate, delete, save, and the autosave timer have no caller yet"
+)]
 mod canvas;
 mod cli;
 mod clipboard;

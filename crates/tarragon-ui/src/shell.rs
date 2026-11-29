@@ -6,6 +6,7 @@ use egui::{CentralPanel, Frame, Margin, Panel, Ui};
 use egui_dock::{DockArea, DockState, Style};
 use tarragon_core::sorting::SortMode;
 
+use crate::canvas::{CanvasEvent, CanvasView};
 use crate::crash_card::{CrashCard, CrashCardEvent, CrashReport};
 use crate::gallery::Gallery;
 use crate::grid::GridItem;
@@ -40,6 +41,27 @@ pub const DOCK_PREVIEW: &str = "Preview";
 /// The Log dock name: the menu label, the panel id, and the panel title.
 pub const DOCK_LOG: &str = "Log";
 
+/// The workspace the window shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Workspace {
+    /// The docked Gallery layout.
+    #[default]
+    Gallery,
+    /// The Canvases view: the canvas list and the board.
+    Canvases,
+}
+
+impl Workspace {
+    /// The switch label.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Gallery => "Gallery",
+            Self::Canvases => "Canvases",
+        }
+    }
+}
+
 /// The window frame. The dock holds which panels show and where they sit.
 pub struct Shell {
     /// The gallery strip and grid in the centre panel.
@@ -63,6 +85,10 @@ pub struct Shell {
     /// What earlier frames showed of Ctrl and V. Paste reads a V release that
     /// has no press, so it needs this history.
     prev_keys: keys::PrevKeys,
+    /// Which workspace the window shows.
+    workspace: Workspace,
+    /// The canvas list and the board.
+    canvas: CanvasView,
 }
 
 impl Shell {
@@ -81,7 +107,34 @@ impl Shell {
             jobs: Vec::new(),
             menu_events: Vec::new(),
             prev_keys: keys::PrevKeys::default(),
+            workspace: Workspace::Gallery,
+            canvas: CanvasView::new(),
         }
+    }
+
+    /// The workspace the window shows.
+    #[must_use]
+    pub fn workspace(&self) -> Workspace {
+        self.workspace
+    }
+
+    /// Show `workspace`. The dock keeps its layout while the Canvases view
+    /// shows, so switching back finds the same panels and sizes.
+    pub fn set_workspace(&mut self, workspace: Workspace) {
+        if workspace == Workspace::Canvases {
+            self.gallery.drop_search_focus_request();
+        }
+        self.workspace = workspace;
+    }
+
+    /// The Canvas workspace, for the app to set the list and the save mark.
+    pub fn canvas_mut(&mut self) -> &mut CanvasView {
+        &mut self.canvas
+    }
+
+    /// Return the canvas choices since the last call, and clear them.
+    pub fn take_canvas_events(&mut self) -> Vec<CanvasEvent> {
+        self.canvas.take_events()
     }
 
     /// Set the jobs the status bar shows, in start order. An empty list shows
@@ -260,7 +313,9 @@ impl Shell {
         let mut events = LogPanelEvents::default();
         let mut menu = None;
         let ctx = ui.ctx().clone();
-        self.handle_shortcuts(&ctx);
+        if self.workspace == Workspace::Gallery {
+            self.handle_shortcuts(&ctx);
+        }
 
         // A menu opened for the old selection would act on the wrong images.
         let revision = self.gallery.selection_revision();
@@ -291,8 +346,14 @@ impl Shell {
                 status::show(ui, &self.jobs, self.gallery.selected_count());
             });
 
-        // The dock fills what the bars leave. It owns the panel sizes and places.
+        // The dock fills what the bars leave. It owns the panel sizes and
+        // places. The Canvases view takes the same room and leaves the dock
+        // alone, so switching back finds the same layout.
         CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
+            if self.workspace == Workspace::Canvases {
+                self.canvas.show(ui);
+                return;
+            }
             let mut style = Style::from_egui(ui.style());
             // The strip height follows the caption token, not the body line
             // height.

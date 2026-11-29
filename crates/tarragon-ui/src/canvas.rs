@@ -1,0 +1,286 @@
+//! The Canvases workspace: the canvas list on the left and the board.
+//!
+//! The board is an infinite `Scene` from 5 % to 800 %, with a dot grid, a
+//! minimap of the visible part, and a zoom bar.
+
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
+
+use egui::{
+    Align, Button, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Pos2, Rect,
+    Response, RichText, ScrollArea, Sense, Ui, vec2,
+};
+
+use self::board::BOARD_SIZE;
+use crate::theme::{panel_frame, points};
+use crate::tokens;
+
+pub(super) mod board;
+
+/// The width of the canvas list, in points.
+const LIST_WIDTH: f32 = 260.0;
+/// The row height of one canvas in the list, in points.
+const ROW_HEIGHT: f32 = 34.0;
+/// The padding at the left and right edge of a row, in points.
+const ROW_PAD: f32 = 8.0;
+/// The gap between two rows in the list, in points.
+const LIST_ROW_GAP: f32 = 4.0;
+
+/// One canvas the side panel lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanvasRow {
+    /// The canvas file.
+    pub path: PathBuf,
+    /// The canvas name.
+    pub name: String,
+    /// Whether the file is gone.
+    pub missing: bool,
+}
+
+impl CanvasRow {
+    /// A row for the canvas at `path`.
+    #[must_use]
+    pub fn new(path: PathBuf, name: String, missing: bool) -> Self {
+        Self {
+            path,
+            name,
+            missing,
+        }
+    }
+}
+
+/// What the top bar says about the open canvas.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SaveState {
+    /// No canvas is open.
+    #[default]
+    None,
+    /// The file holds the latest change.
+    Saved,
+    /// A change has not reached the file.
+    Unsaved,
+    /// A write is running.
+    Saving,
+}
+
+impl SaveState {
+    /// The text of the mark, or none when no canvas is open.
+    #[must_use]
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Saved => Some("Saved"),
+            Self::Unsaved => Some("Unsaved"),
+            Self::Saving => Some("Saving"),
+        }
+    }
+}
+
+/// A choice the Canvas workspace reports to the app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CanvasEvent {
+    /// The user asked for a new canvas.
+    New,
+    /// The user asked to open the canvas at this path.
+    Open(PathBuf),
+}
+
+/// The Canvas workspace.
+pub struct CanvasView {
+    /// The canvases the side panel lists.
+    rows: Vec<CanvasRow>,
+    /// The canvas the list highlights.
+    selected: Option<PathBuf>,
+    /// What the top bar says about the open canvas.
+    state: SaveState,
+    /// The visible board area, in scene points.
+    scene: Rect,
+    /// The zoom of the last frame, as a scale.
+    zoom: f32,
+    /// The choices since the last call.
+    events: Vec<CanvasEvent>,
+}
+
+impl CanvasView {
+    /// A view with no canvases and a board that fits a fresh canvas.
+    #[must_use]
+    pub fn new() -> Self {
+        let scene = Rect::from_center_size(Pos2::ZERO, BOARD_SIZE);
+        Self {
+            rows: Vec::new(),
+            selected: None,
+            state: SaveState::None,
+            scene,
+            zoom: 1.0,
+            events: Vec::new(),
+        }
+    }
+
+    /// Replace the listed canvases. The selection stays when its path is still
+    /// listed.
+    pub fn set_rows(&mut self, rows: Vec<CanvasRow>) {
+        if let Some(selected) = &self.selected
+            && !rows.iter().any(|row| &row.path == selected)
+        {
+            self.selected = None;
+        }
+        self.rows = rows;
+    }
+
+    /// Highlight `path`, or nothing.
+    pub fn select(&mut self, path: Option<PathBuf>) {
+        self.selected = path;
+    }
+
+    /// The highlighted canvas.
+    #[cfg(test)]
+    fn selected(&self) -> Option<&Path> {
+        self.selected.as_deref()
+    }
+
+    /// Set what the top bar says about the open canvas.
+    pub fn set_save_state(&mut self, state: SaveState) {
+        self.state = state;
+    }
+
+    /// What the top bar says about the open canvas.
+    #[must_use]
+    pub fn save_state(&self) -> SaveState {
+        self.state
+    }
+
+    /// Return the choices since the last call, and clear them.
+    pub fn take_events(&mut self) -> Vec<CanvasEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// Draw the list and the board.
+    pub fn show(&mut self, ui: &mut Ui) {
+        egui::Panel::left("tarragon-canvas-list")
+            .exact_size(LIST_WIDTH)
+            .resizable(false)
+            .frame(panel_frame(
+                tokens::BG_SECONDARY,
+                Margin::symmetric(points(tokens::SPACING_M), points(tokens::SPACING_L)),
+            ))
+            .show(ui, |ui| self.list(ui));
+        egui::CentralPanel::default()
+            .frame(Frame::NONE)
+            .show(ui, |ui| self.board(ui));
+    }
+
+    /// Draw the canvas list.
+    fn list(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("CANVASES")
+                    .size(tokens::SIZE_CAPTION)
+                    .color(tokens::TEXT_SECONDARY)
+                    .strong(),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let new = ui
+                    .add(
+                        Button::new(
+                            RichText::new("+")
+                                .size(tokens::SIZE_TITLE)
+                                .color(tokens::CORAL_STRONG),
+                        )
+                        .frame(false),
+                    )
+                    .on_hover_text("New canvas");
+                if new.clicked() {
+                    self.events.push(CanvasEvent::New);
+                }
+            });
+        });
+        ui.add_space(tokens::SPACING_S);
+        if self.rows.is_empty() {
+            ui.label(
+                RichText::new("No canvases yet")
+                    .size(tokens::SIZE_BODY)
+                    .color(tokens::TEXT_SECONDARY),
+            );
+            return;
+        }
+        let rows = self.rows.clone();
+        ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = LIST_ROW_GAP;
+                for (index, row) in rows.into_iter().enumerate() {
+                    let selected = self.selected.as_deref() == Some(row.path.as_path());
+                    let response = Self::draw_row(ui, &row, selected, index);
+                    if response.clicked() {
+                        self.selected = Some(row.path.clone());
+                        self.events.push(CanvasEvent::Open(row.path));
+                    }
+                }
+            });
+    }
+
+    /// Draw one canvas row at the full width and report the click.
+    fn draw_row(ui: &mut Ui, row: &CanvasRow, selected: bool, index: usize) -> Response {
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        let response = ui.interact(
+            rect,
+            Id::new(("tarragon-canvas-row", index)),
+            Sense::click(),
+        );
+        let (fill, mut text_color) = crate::sidebar::row::row_colors(selected, response.hovered());
+        if row.missing {
+            // A missing canvas keeps the lowest readable text for its fill.
+            text_color = if fill == Color32::TRANSPARENT {
+                tokens::TEXT_SECONDARY
+            } else {
+                tokens::TEXT_TERTIARY
+            };
+        }
+        let painter = ui.painter();
+        painter.rect_filled(rect, CornerRadius::same(tokens::RADIUS_M), fill);
+        let name = if row.missing {
+            format!("{} (missing)", row.name)
+        } else {
+            row.name.clone()
+        };
+        crate::sidebar::row::paint_name(
+            painter,
+            &name,
+            rect.left() + ROW_PAD,
+            rect.right() - ROW_PAD,
+            rect,
+            text_color,
+            selected,
+        );
+        response.on_hover_cursor(CursorIcon::PointingHand)
+    }
+
+    /// The zoom of the last frame, as a scale.
+    #[cfg(test)]
+    fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// The visible board area, in scene points.
+    #[cfg(test)]
+    fn scene_rect(&self) -> Rect {
+        self.scene
+    }
+
+    /// Replace the visible board area, for a test.
+    #[cfg(test)]
+    fn set_scene_rect(&mut self, scene: Rect) {
+        self.scene = scene;
+    }
+}
+
+impl Default for CanvasView {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests;

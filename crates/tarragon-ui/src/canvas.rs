@@ -19,6 +19,7 @@ use self::strip::STRIP_MIN_HEIGHT;
 use crate::theme::{panel_frame, points};
 use crate::tokens;
 
+pub(super) mod actions;
 pub(super) mod board;
 pub(super) mod gesture;
 pub(super) mod selection;
@@ -118,6 +119,31 @@ pub enum CanvasEvent {
     /// A move, resize, or rotate gesture finished; carries each item's new
     /// position, size, and rotation.
     TransformItems(Vec<ItemTransform>),
+    /// The selection toolbar or a shortcut asked for an action.
+    Action(SelectionAction),
+    /// Undo one step.
+    Undo,
+    /// Redo one step.
+    Redo,
+}
+
+/// An action the selection toolbar or a shortcut applies to the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionAction {
+    /// Move the selected items to the top of the z order.
+    BringFront,
+    /// Move the selected items to the bottom of the z order.
+    SendBack,
+    /// Flip the selected items left to right.
+    FlipH,
+    /// Flip the selected items top to bottom.
+    FlipV,
+    /// Lock or unlock the selected items together.
+    ToggleLock,
+    /// Remove the selected items.
+    Delete,
+    /// Copy the selected items with a small offset and select the copies.
+    Duplicate,
 }
 
 /// The position, size, and rotation a gesture sets on one item.
@@ -221,6 +247,8 @@ pub struct CanvasView {
     preview: HashMap<usize, ItemTransform>,
     /// A line the workspace shows under the canvas list, or none.
     notice: Option<String>,
+    /// Whether another window owns the keyboard, so no board shortcut acts.
+    keys_blocked: bool,
 }
 
 impl CanvasView {
@@ -249,6 +277,7 @@ impl CanvasView {
             gesture: None,
             preview: HashMap::new(),
             notice: None,
+            keys_blocked: false,
         }
     }
 
@@ -417,12 +446,25 @@ impl CanvasView {
         self.selection = items.iter().copied().collect();
     }
 
+    /// Tell the view whether another window owns the keyboard. A board
+    /// shortcut stays off while one does, so a dialog never loses Delete or
+    /// Ctrl+Z to the board.
+    pub fn set_keys_blocked(&mut self, blocked: bool) {
+        self.keys_blocked = blocked;
+    }
+
     /// Drop any gesture, preview, or rubber band, so a canvas switch leaves
     /// none behind.
     pub fn reset_gesture(&mut self) {
         self.gesture = None;
         self.preview.clear();
         self.drag_select = None;
+    }
+
+    /// Whether the board shortcuts are off, for a test.
+    #[cfg(test)]
+    pub(crate) fn keys_blocked(&self) -> bool {
+        self.keys_blocked
     }
 
     /// Set the folder the strip shows and whether it is a picked override.

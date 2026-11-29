@@ -206,7 +206,7 @@ impl CanvasView {
     }
 
     /// The frame of an item: its preview rect and rotation, else the row's.
-    fn frame_of(&self, row: &CanvasImageRow) -> (Rect, f32) {
+    pub(super) fn frame_of(&self, row: &CanvasImageRow) -> (Rect, f32) {
         self.preview
             .get(&row.item)
             .map_or((row.rect, row.rotation), ItemTransform::frame)
@@ -239,7 +239,7 @@ impl CanvasView {
     }
 
     /// A scene point as a screen point, matching [`CanvasView::point_to_scene`].
-    fn scene_to_screen(&self, point: [f32; 2]) -> Pos2 {
+    pub(super) fn scene_to_screen(&self, point: [f32; 2]) -> Pos2 {
         let zoom = self.zoom.max(f32::EPSILON);
         let centre = self.scene.center();
         let area = self.board_area.center();
@@ -313,7 +313,7 @@ impl CanvasView {
         }
     }
 
-    /// Paint the info chip of one selected image above its top-left corner.
+    /// Paint the info chip of one selected image below its bottom-left corner.
     fn paint_chip(&self, painter: &Painter, row: &CanvasImageRow) {
         let name = row
             .path
@@ -333,12 +333,10 @@ impl CanvasView {
             FontId::proportional(tokens::SIZE_CAPTION),
             tokens::TEXT_PRIMARY,
         );
-        // Anchor to the turned top-left corner, so the chip follows rotation.
-        let corner = self.scene_to_screen(corners_of(rect, rotation)[0]);
-        let at = Pos2::new(
-            corner.x,
-            corner.y - CHIP_GAP - galley.size().y - 2.0 * CHIP_PAD,
-        );
+        // Anchor to the turned bottom-left corner, so the chip follows
+        // rotation and never meets the toolbar above the frame.
+        let corner = self.scene_to_screen(corners_of(rect, rotation)[3]);
+        let at = Pos2::new(corner.x, corner.y + CHIP_GAP);
         let chip = Rect::from_min_size(at, galley.size() + Vec2::splat(2.0 * CHIP_PAD));
         painter.rect_filled(
             chip,
@@ -382,7 +380,7 @@ fn row_transform(row: &CanvasImageRow) -> ItemTransform {
 
 /// The four corners of a frame, turned by `rotation` about its centre, in
 /// scene points, starting at the top-left and going clockwise.
-fn corners_of(rect: Rect, rotation: f32) -> [[f32; 2]; 4] {
+pub(super) fn corners_of(rect: Rect, rotation: f32) -> [[f32; 2]; 4] {
     let centre = rect.center();
     let half_width = rect.width() / 2.0;
     let half_height = rect.height() / 2.0;

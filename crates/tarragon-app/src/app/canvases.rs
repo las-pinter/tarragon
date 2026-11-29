@@ -20,6 +20,7 @@ use crate::canvas::files::file_name;
 use crate::picker::Purpose;
 use crate::sidebar;
 
+mod actions;
 mod strip;
 mod textures;
 
@@ -98,6 +99,9 @@ impl App {
                 CanvasEvent::ClearSelection => self.canvas_selection.clear(),
                 CanvasEvent::SelectRect(items) => self.set_selection_rect(items),
                 CanvasEvent::TransformItems(items) => self.apply_transform_items(items),
+                CanvasEvent::Action(action) => self.apply_selection_action(action),
+                CanvasEvent::Undo => self.undo_canvas(),
+                CanvasEvent::Redo => self.redo_canvas(),
             }
         }
         if had {
@@ -182,6 +186,11 @@ impl App {
                 }
             }
         });
+        self.mark_canvas_edit();
+    }
+
+    /// Mark the open canvas changed and due for the next autosave.
+    pub(super) fn mark_canvas_edit(&mut self) {
         self.canvas_autosave.mark(Instant::now());
         self.shell.canvas_mut().set_save_state(SaveState::Unsaved);
     }
@@ -299,8 +308,7 @@ impl App {
         self.canvas_missing.remove(Path::new(&current));
         self.canvas_missing.remove(&picked);
         self.canvas_failed.remove(&picked);
-        self.canvas_autosave.mark(Instant::now());
-        self.shell.canvas_mut().set_save_state(SaveState::Unsaved);
+        self.mark_canvas_edit();
         self.shell.canvas_mut().set_notice(None);
     }
 
@@ -439,8 +447,7 @@ impl App {
             }
             Err(error) => {
                 tracing::warn!("cannot save the canvas {}: {error}", open.path.display());
-                self.shell.canvas_mut().set_save_state(SaveState::Unsaved);
-                self.canvas_autosave.mark(Instant::now());
+                self.mark_canvas_edit();
             }
         }
         ctx.request_repaint();

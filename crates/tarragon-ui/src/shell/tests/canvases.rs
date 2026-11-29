@@ -1,6 +1,6 @@
 //! Tests for the Canvases workspace in the shell.
 
-use super::keys::frame;
+use super::keys::{frame, prefs_values};
 use super::*;
 use crate::canvas::{CanvasEvent, CanvasRow, SaveState};
 use crate::shell::Workspace;
@@ -125,4 +125,20 @@ fn no_save_mark_shows_without_an_open_canvas() {
         .map(|(text, _)| text)
         .collect();
     assert!(!texts.iter().any(|text| text == "Saved"), "{texts:?}");
+}
+
+#[test]
+fn a_window_over_the_canvas_takes_the_board_shortcuts() {
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    shell.set_workspace(Workspace::Canvases);
+    frame(&ctx, &mut shell, vec![]);
+    assert!(!shell.canvas().keys_blocked(), "the board holds the keys");
+
+    shell.prefs_mut().open(prefs_values(), "1.4 GB".to_owned());
+    frame(&ctx, &mut shell, vec![]);
+    assert!(shell.canvas().keys_blocked(), "the window owns the keys");
+
+    frame(&ctx, &mut shell, vec![]);
 }

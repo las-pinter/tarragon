@@ -338,6 +338,9 @@ impl App {
         };
         match self.canvas_store.save(&open.document, &open.path) {
             Ok(()) => {
+                // The file now matches the document, so a debounced save that
+                // was already armed would only write the same bytes again.
+                self.canvas_autosave = Autosave::new();
                 self.shell.canvas_mut().set_save_state(SaveState::Saved);
                 self.refresh_canvas_missing();
             }
@@ -617,6 +620,74 @@ mod tests {
             !rig.app.canvas_missing.contains(&picked),
             "the file is back, so the missing mark goes"
         );
+    }
+
+    #[test]
+    fn a_change_is_written_once_the_autosave_debounce_passes() {
+        use std::time::{Duration, Instant};
+
+        use tarragon_canvas::{ImageSource, ItemKind};
+        use tarragon_ui::canvas::SaveState;
+
+        use crate::app::preview_tests::Rig;
+        use crate::canvas::autosave::AUTOSAVE_DELAY;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        let source = rig.dir.0.join("dropped.png");
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([40, 160, 90, 255]))
+            .save(&source)
+            .expect("write the image");
+        rig.app.create_canvas();
+        let canvas = rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .path
+            .clone();
+
+        assert!(
+            rig.app.drop_images([0.0, 0.0], vec![source.clone()]),
+            "the drop adds an image"
+        );
+        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
+        assert!(
+            rig.app.canvas_autosave.is_pending(),
+            "an edit waits to save"
+        );
+
+        // Before the debounce passes, nothing is written.
+        rig.app.save_canvas_due(&rig.ctx);
+        assert_eq!(
+            rig.app
+                .canvas_store
+                .load(&canvas)
+                .expect("load")
+                .canvas()
+                .items
+                .len(),
+            0,
+            "the pending save does not run early"
+        );
+        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
+
+        // Mark the due time in the past, so the next pass runs the save now.
+        let past = Instant::now()
+            .checked_sub(AUTOSAVE_DELAY + Duration::from_millis(1))
+            .expect("the clock is old enough");
+        rig.app.canvas_autosave.mark(past);
+        rig.app.save_canvas_due(&rig.ctx);
+
+        assert!(!rig.app.canvas_autosave.is_pending(), "the save ran");
+        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Saved);
+        let saved = rig.app.canvas_store.load(&canvas).expect("load");
+        let ItemKind::Image {
+            source: ImageSource::Path { path },
+        } = &saved.canvas().items[0].kind
+        else {
+            panic!("the saved item is an image");
+        };
+        assert_eq!(path, &source.to_string_lossy());
     }
 
     #[test]

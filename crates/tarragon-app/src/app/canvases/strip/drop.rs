@@ -218,6 +218,10 @@ mod tests {
 
         assert_eq!(rig.app.shell.workspace(), Workspace::Canvases);
         assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Saved);
+        assert!(
+            !rig.app.canvas_autosave.is_pending(),
+            "the explicit save leaves no debounced write"
+        );
         assert_eq!(
             rig.app.canvas.as_ref().expect("the canvas stays open").path,
             canvas,

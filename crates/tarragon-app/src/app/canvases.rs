@@ -10,7 +10,7 @@ use eframe::egui::TextureHandle;
 use tarragon_canvas::{Document, ImageSource, ItemKind};
 use tarragon_core::format::is_supported;
 use tarragon_core::tier::Tier;
-use tarragon_ui::canvas::{CanvasEvent, CanvasRow, SaveState};
+use tarragon_ui::canvas::{CanvasEvent, CanvasRow, ItemTransform, SaveState};
 use tarragon_ui::shell::Workspace;
 
 use super::App;
@@ -97,6 +97,7 @@ impl App {
                 CanvasEvent::Select { item, additive } => self.select_item(item, additive),
                 CanvasEvent::ClearSelection => self.canvas_selection.clear(),
                 CanvasEvent::SelectRect(items) => self.set_selection_rect(items),
+                CanvasEvent::TransformItems(items) => self.apply_transform_items(items),
             }
         }
         if had {
@@ -144,6 +145,45 @@ impl App {
         self.canvas_selection = items.into_iter().filter(|&item| item < len).collect();
         self.canvas_selection.sort_unstable();
         self.canvas_selection.dedup();
+    }
+
+    /// Apply the transforms a finished gesture reports. Locked items and
+    /// no-op changes are skipped, and the whole gesture is one undo step.
+    fn apply_transform_items(&mut self, items: Vec<ItemTransform>) {
+        let Some(open) = &self.canvas else {
+            return;
+        };
+        let len = open.document.canvas().items.len();
+        let changes: Vec<ItemTransform> = items
+            .into_iter()
+            .filter(|transform| transform.item < len)
+            .filter(|transform| {
+                let item = &open.document.canvas().items[transform.item];
+                !item.locked
+                    && (differs(item.transform.pos[0], transform.pos[0])
+                        || differs(item.transform.pos[1], transform.pos[1])
+                        || differs(item.transform.size[0], transform.size[0])
+                        || differs(item.transform.size[1], transform.size[1])
+                        || differs(item.transform.rotation, transform.rotation))
+            })
+            .collect();
+        if changes.is_empty() {
+            return;
+        }
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        open.document.edit(|canvas| {
+            for change in &changes {
+                if let Some(item) = canvas.items.get_mut(change.item) {
+                    item.transform.pos = change.pos;
+                    item.transform.size = change.size;
+                    item.transform.rotation = change.rotation;
+                }
+            }
+        });
+        self.canvas_autosave.mark(Instant::now());
+        self.shell.canvas_mut().set_save_state(SaveState::Unsaved);
     }
 
     /// Put files dropped from a file manager on the board at the pointer.
@@ -298,6 +338,7 @@ impl App {
                 canvas.select(Some(path.to_path_buf()));
                 canvas.set_save_state(SaveState::Saved);
                 canvas.set_selection(&[]);
+                canvas.reset_gesture();
                 self.refresh_canvas_rows();
             }
             Err(error) => {
@@ -311,6 +352,7 @@ impl App {
                 canvas.select(None);
                 canvas.set_save_state(SaveState::None);
                 canvas.set_selection(&[]);
+                canvas.reset_gesture();
             }
         }
     }
@@ -436,6 +478,12 @@ fn next_canvas_name(root: &Path) -> String {
         }
         number += 1;
     }
+}
+
+/// Whether two transform components differ past a tiny tolerance, so a
+/// zero-movement gesture adds no undo step.
+fn differs(a: f32, b: f32) -> bool {
+    (a - b).abs() > 1e-3
 }
 
 #[cfg(test)]
@@ -828,6 +876,88 @@ mod tests {
             rig.app.canvas_selection.is_empty(),
             "a reopened canvas starts unselected"
         );
+    }
+
+    #[test]
+    fn a_transform_gesture_is_one_undo_step() {
+        use crate::app::preview_tests::Rig;
+        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
+        use tarragon_ui::canvas::{ItemTransform, SaveState};
+
+        let mut rig = Rig::new(&[], &[], 1);
+        rig.app.create_canvas();
+        {
+            let open = rig.app.canvas.as_mut().expect("the canvas opens");
+            open.document.edit(|canvas| {
+                canvas.items.push(Item {
+                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
+                    locked: false,
+                    kind: ItemKind::Image {
+                        source: ImageSource::Path {
+                            path: "/refs/a.png".to_owned(),
+                        },
+                    },
+                });
+            });
+        }
+
+        rig.app.apply_transform_items(vec![ItemTransform {
+            item: 0,
+            pos: [40.0, 30.0],
+            size: [100.0, 80.0],
+            rotation: 0.0,
+        }]);
+        let open = rig.app.canvas.as_ref().expect("the canvas opens");
+        assert_eq!(open.document.canvas().items[0].transform.pos, [40.0, 30.0]);
+        assert!(rig.app.canvas_autosave.is_pending(), "the change is saved");
+        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
+
+        // One undo step restores the seed position, not an intermediate drag.
+        let open = rig.app.canvas.as_mut().expect("the canvas opens");
+        assert!(open.document.undo());
+        assert_eq!(open.document.canvas().items[0].transform.pos, [0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_locked_item_ignores_a_transform() {
+        use crate::app::preview_tests::Rig;
+        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
+        use tarragon_ui::canvas::ItemTransform;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        rig.app.create_canvas();
+        {
+            let open = rig.app.canvas.as_mut().expect("the canvas opens");
+            open.document.edit(|canvas| {
+                canvas.items.push(Item {
+                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
+                    locked: true,
+                    kind: ItemKind::Image {
+                        source: ImageSource::Path {
+                            path: "/refs/a.png".to_owned(),
+                        },
+                    },
+                });
+            });
+        }
+
+        rig.app.apply_transform_items(vec![ItemTransform {
+            item: 0,
+            pos: [40.0, 30.0],
+            size: [100.0, 80.0],
+            rotation: 0.0,
+        }]);
+        let open = rig.app.canvas.as_ref().expect("the canvas opens");
+        assert_eq!(
+            open.document.canvas().items[0].transform.pos,
+            [0.0, 0.0],
+            "a locked item keeps its place"
+        );
+        // One undo removes the seed edit and leaves an empty canvas, so the
+        // ignored transform added no undo step.
+        let open = rig.app.canvas.as_mut().expect("the canvas opens");
+        assert!(open.document.undo());
+        assert_eq!(open.document.canvas().items.len(), 0);
     }
 
     #[test]

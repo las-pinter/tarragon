@@ -4,7 +4,7 @@
 //! The board is an infinite `Scene` from 5 % to 800 %, with a dot grid, a
 //! minimap of the visible part, and a zoom bar.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
@@ -20,6 +20,7 @@ use crate::theme::{panel_frame, points};
 use crate::tokens;
 
 pub(super) mod board;
+pub(super) mod gesture;
 pub(super) mod selection;
 pub(super) mod strip;
 
@@ -114,6 +115,36 @@ pub enum CanvasEvent {
     ClearSelection,
     /// A selection rectangle finished; carries the covered document indices.
     SelectRect(Vec<usize>),
+    /// A move, resize, or rotate gesture finished; carries each item's new
+    /// position, size, and rotation.
+    TransformItems(Vec<ItemTransform>),
+}
+
+/// The position, size, and rotation a gesture sets on one item.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ItemTransform {
+    /// The document index of the item.
+    pub item: usize,
+    /// The top-left corner before rotation, in scene points.
+    pub pos: [f32; 2],
+    /// The unrotated size, in scene points.
+    pub size: [f32; 2],
+    /// Clockwise rotation in radians about the centre.
+    pub rotation: f32,
+}
+
+impl ItemTransform {
+    /// The frame a preview paints: its rect and its rotation.
+    #[must_use]
+    pub fn frame(&self) -> (Rect, f32) {
+        (
+            Rect::from_min_size(
+                Pos2::new(self.pos[0], self.pos[1]),
+                egui::Vec2::new(self.size[0], self.size[1]),
+            ),
+            self.rotation,
+        )
+    }
 }
 
 /// One image in the strip.
@@ -143,6 +174,8 @@ pub struct CanvasImageRow {
     pub missing: bool,
     /// Whether a render of the source failed, so no texture will arrive.
     pub failed: bool,
+    /// Whether the item is locked (it ignores moves and resizes).
+    pub locked: bool,
     /// The texture at the wanted tier, once one arrived.
     pub texture: Option<egui::TextureHandle>,
 }
@@ -182,6 +215,10 @@ pub struct CanvasView {
     selection: HashSet<usize>,
     /// The selection rectangle being dragged, as scene points.
     drag_select: Option<([f32; 2], [f32; 2])>,
+    /// The move, resize, or rotate gesture in progress, if any.
+    gesture: Option<gesture::Gesture>,
+    /// The preview transforms of the gesture's items, keyed by item index.
+    preview: HashMap<usize, ItemTransform>,
     /// A line the workspace shows under the canvas list, or none.
     notice: Option<String>,
 }
@@ -209,6 +246,8 @@ impl CanvasView {
             board_area: Rect::NOTHING,
             selection: HashSet::new(),
             drag_select: None,
+            gesture: None,
+            preview: HashMap::new(),
             notice: None,
         }
     }
@@ -376,6 +415,14 @@ impl CanvasView {
     /// Replace the selected item indices.
     pub fn set_selection(&mut self, items: &[usize]) {
         self.selection = items.iter().copied().collect();
+    }
+
+    /// Drop any gesture, preview, or rubber band, so a canvas switch leaves
+    /// none behind.
+    pub fn reset_gesture(&mut self) {
+        self.gesture = None;
+        self.preview.clear();
+        self.drag_select = None;
     }
 
     /// Set the folder the strip shows and whether it is a picked override.

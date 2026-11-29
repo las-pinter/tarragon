@@ -225,6 +225,7 @@ impl App {
                     .canvas_failed
                     .get(&path)
                     .is_some_and(|tries| *tries >= RETRY_LIMIT),
+                locked: item.locked,
                 path,
                 rect: Rect::from_min_size(pos2(x, y), vec2(width, height)),
                 rotation: item.transform.rotation,

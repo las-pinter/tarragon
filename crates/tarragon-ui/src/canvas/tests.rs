@@ -6,7 +6,10 @@ use egui::epaint::ClippedShape;
 use egui::{Context, Event, Key, Modifiers, Pos2, RawInput, Rect, vec2};
 
 use super::board::{MAX_ZOOM, MIN_ZOOM, content_bounds, scale_of};
-use super::{CanvasEvent, CanvasImageRow, CanvasRow, CanvasView, LIST_WIDTH, SaveState, StripItem};
+use super::{
+    CanvasEvent, CanvasImageRow, CanvasRow, CanvasView, ItemTransform, LIST_WIDTH, SaveState,
+    StripItem,
+};
 
 /// One frame of the view. The shapes stay; the texture deltas are dropped
 /// because the tests paint no images.
@@ -109,6 +112,7 @@ fn image_row(rotation: f32, uv: Rect, texture: egui::TextureHandle) -> CanvasIma
         uv,
         missing: false,
         failed: false,
+        locked: false,
         texture: Some(texture),
     }
 }
@@ -160,6 +164,7 @@ fn a_missing_image_shows_its_placeholder() {
         uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
         missing: true,
         failed: false,
+        locked: false,
         texture: None,
     }]);
 
@@ -182,6 +187,7 @@ fn a_missing_row_shows_a_relink_button_that_reports_the_item() {
         uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
         missing: true,
         failed: false,
+        locked: false,
         texture: None,
     }]);
     // The scene layout settles over a frame.
@@ -209,6 +215,7 @@ fn a_failed_row_offers_the_relink_button_too() {
         uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
         missing: false,
         failed: true,
+        locked: false,
         texture: None,
     }]);
     draw(&ctx, &mut view, Vec::new());
@@ -697,6 +704,7 @@ fn selectable_row(item: usize, min: [f32; 2], size: [f32; 2]) -> CanvasImageRow 
         uv: Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
         missing: false,
         failed: false,
+        locked: false,
         texture: None,
     }
 }
@@ -851,6 +859,7 @@ fn rotated_row(
         uv: Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
         missing: false,
         failed: false,
+        locked: false,
         texture: None,
     }
 }
@@ -1020,5 +1029,310 @@ fn a_band_selects_a_rotated_item_it_covers() {
     assert!(
         events.contains(&CanvasEvent::SelectRect(vec![0])),
         "the band covers the diamond: {events:?}"
+    );
+}
+
+/// Press at `from`, drag to `to`, and release, one frame each.
+fn drag(ctx: &Context, view: &mut CanvasView, from: Pos2, to: Pos2) {
+    draw(
+        ctx,
+        view,
+        vec![
+            Event::PointerMoved(from),
+            primary(from, true, Modifiers::NONE),
+        ],
+    );
+    draw(ctx, view, vec![Event::PointerMoved(to)]);
+    draw(
+        ctx,
+        view,
+        vec![Event::PointerMoved(to), primary(to, false, Modifiers::NONE)],
+    );
+}
+
+/// The items of the first transform event, if one fired.
+fn transform_event(events: &[CanvasEvent]) -> Option<Vec<ItemTransform>> {
+    events.iter().find_map(|event| match event {
+        CanvasEvent::TransformItems(items) => Some(items.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn dragging_a_selected_item_moves_it() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    view.set_selection(&[0]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [50.0, 40.0]);
+    let to = screen_of(&view, [90.0, 70.0]);
+    drag(&ctx, &mut view, from, to);
+    let items = transform_event(&view.take_events()).expect("a transform event");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].item, 0);
+    assert!(
+        (items[0].pos[0] - 40.0).abs() < 0.01,
+        "x {}",
+        items[0].pos[0]
+    );
+    assert!(
+        (items[0].pos[1] - 30.0).abs() < 0.01,
+        "y {}",
+        items[0].pos[1]
+    );
+    assert_eq!(items[0].size, [100.0, 80.0]);
+    assert_eq!(items[0].rotation, 0.0);
+}
+
+#[test]
+fn a_locked_item_does_not_move() {
+    let mut row = selectable_row(0, [0.0, 0.0], [100.0, 80.0]);
+    row.locked = true;
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![row]);
+    view.set_selection(&[0]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [50.0, 40.0]);
+    let to = screen_of(&view, [90.0, 70.0]);
+    drag(&ctx, &mut view, from, to);
+    assert!(
+        transform_event(&view.take_events()).is_none(),
+        "a locked item ignores a move"
+    );
+}
+
+#[test]
+fn dragging_a_corner_resizes_the_item() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    view.set_selection(&[0]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [100.0, 80.0]);
+    let to = screen_of(&view, [140.0, 100.0]);
+    drag(&ctx, &mut view, from, to);
+    let items = transform_event(&view.take_events()).expect("a transform event");
+    assert_eq!(items[0].pos, [0.0, 0.0], "the opposite corner stays");
+    assert!(
+        (items[0].size[0] - 140.0).abs() < 1e-3,
+        "width {}",
+        items[0].size[0]
+    );
+    assert!(
+        (items[0].size[1] - 100.0).abs() < 1e-3,
+        "height {}",
+        items[0].size[1]
+    );
+}
+
+#[test]
+fn a_shift_corner_drag_keeps_the_aspect() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    view.set_selection(&[0]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [100.0, 80.0]);
+    let to = screen_of(&view, [140.0, 80.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::ModifiersChanged(Modifiers::SHIFT),
+            Event::PointerMoved(from),
+            primary(from, true, Modifiers::SHIFT),
+        ],
+    );
+    draw(&ctx, &mut view, vec![Event::PointerMoved(to)]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(to),
+            primary(to, false, Modifiers::SHIFT),
+        ],
+    );
+    let items = transform_event(&view.take_events()).expect("a transform event");
+    let aspect = items[0].size[0] / items[0].size[1];
+    assert!((aspect - 100.0 / 80.0).abs() < 1e-2, "aspect {aspect}");
+}
+
+#[test]
+fn dragging_the_rotate_handle_turns_the_item() {
+    // The rotate handle sits this many screen points above the top edge.
+    const ROTATE_GAP: f32 = 28.0;
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    view.set_selection(&[0]);
+    draw(&ctx, &mut view, Vec::new());
+    let handle_y = -ROTATE_GAP / view.zoom.max(f32::EPSILON);
+    let from = screen_of(&view, [50.0, handle_y]);
+    // Moving to the right of the centre turns the item a quarter turn.
+    let to = screen_of(&view, [200.0, 40.0]);
+    drag(&ctx, &mut view, from, to);
+    let items = transform_event(&view.take_events()).expect("a transform event");
+    let quarter = std::f32::consts::FRAC_PI_2;
+    assert!(
+        (items[0].rotation - quarter).abs() < 0.05,
+        "rotation {}",
+        items[0].rotation
+    );
+}
+
+#[test]
+fn a_shift_rotation_snaps_to_15_degrees() {
+    // The rotate handle sits this many screen points above the top edge.
+    const ROTATE_GAP: f32 = 28.0;
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    view.set_selection(&[0]);
+    draw(&ctx, &mut view, Vec::new());
+    let handle_y = -ROTATE_GAP / view.zoom.max(f32::EPSILON);
+    let from = screen_of(&view, [50.0, handle_y]);
+    // Move to -40 degrees from the centre: a 50-degree turn, snapped to 45.
+    let angle = -40.0_f32.to_radians();
+    let point = [50.0 + 150.0 * angle.cos(), 40.0 + 150.0 * angle.sin()];
+    let to = screen_of(&view, point);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::ModifiersChanged(Modifiers::SHIFT),
+            Event::PointerMoved(from),
+            primary(from, true, Modifiers::SHIFT),
+        ],
+    );
+    draw(&ctx, &mut view, vec![Event::PointerMoved(to)]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(to),
+            primary(to, false, Modifiers::SHIFT),
+        ],
+    );
+    let items = transform_event(&view.take_events()).expect("a transform event");
+    assert!(
+        (items[0].rotation - std::f32::consts::FRAC_PI_4).abs() < 0.02,
+        "rotation {}",
+        items[0].rotation
+    );
+}
+
+#[test]
+fn dragging_moves_the_whole_selection() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![
+        selectable_row(0, [0.0, 0.0], [100.0, 80.0]),
+        selectable_row(1, [300.0, 0.0], [100.0, 80.0]),
+    ]);
+    view.set_selection(&[0, 1]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [50.0, 40.0]);
+    let to = screen_of(&view, [90.0, 70.0]);
+    drag(&ctx, &mut view, from, to);
+    let items = transform_event(&view.take_events()).expect("a transform event");
+    assert_eq!(items.len(), 2, "both items move");
+    assert!(
+        (items[0].pos[0] - 40.0).abs() < 0.01,
+        "x {}",
+        items[0].pos[0]
+    );
+    assert!(
+        (items[1].pos[0] - 340.0).abs() < 0.01,
+        "x {}",
+        items[1].pos[0]
+    );
+}
+
+#[test]
+fn a_corner_press_without_a_drag_changes_nothing() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    view.set_selection(&[0]);
+    draw(&ctx, &mut view, Vec::new());
+    let corner = screen_of(&view, [100.0, 80.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(corner),
+            primary(corner, true, Modifiers::NONE),
+        ],
+    );
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(corner),
+            primary(corner, false, Modifiers::NONE),
+        ],
+    );
+    assert!(
+        transform_event(&view.take_events()).is_none(),
+        "a press with no movement adds no transform"
+    );
+}
+
+#[test]
+fn a_sub_epsilon_resize_is_not_a_change() {
+    use super::gesture::Gesture;
+    use tarragon_canvas::Handle;
+
+    let start = ItemTransform {
+        item: 0,
+        pos: [0.0, 0.0],
+        size: [100.0, 80.0],
+        rotation: 0.5,
+    };
+    let gesture = Gesture::resizing(start, Handle::BottomRight, [100.0, 80.0]);
+    assert!(
+        gesture.changed([100.005, 80.0], false).is_empty(),
+        "a move within the epsilon is no change"
+    );
+}
+
+#[test]
+fn a_rotation_across_the_branch_cut_adds_no_turn() {
+    use super::gesture::Gesture;
+
+    let start = ItemTransform {
+        item: 0,
+        pos: [0.0, 0.0],
+        size: [100.0, 100.0],
+        rotation: 0.0,
+    };
+    // The item centre is (50, 50). The start is just above the negative x-axis
+    // (an angle near -pi) and the end is just below it (near +pi).
+    let gesture = Gesture::rotating(start, [50.0 - 100.0, 50.0 - 1.0]);
+    let changes = gesture.transforms([50.0 - 100.0, 50.0 + 1.0], false);
+    let turn = changes[0].rotation.abs();
+    assert!(
+        turn < 0.1,
+        "crossing the branch cut turns only a little, not a full turn: {turn}"
+    );
+}
+
+#[test]
+fn a_locked_item_does_not_resize() {
+    let mut row = selectable_row(0, [0.0, 0.0], [100.0, 80.0]);
+    row.locked = true;
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![row]);
+    view.set_selection(&[0]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [100.0, 80.0]);
+    let to = screen_of(&view, [140.0, 100.0]);
+    drag(&ctx, &mut view, from, to);
+    assert!(
+        transform_event(&view.take_events()).is_none(),
+        "a locked item ignores a resize"
     );
 }

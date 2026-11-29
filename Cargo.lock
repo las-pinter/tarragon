@@ -2841,6 +2841,7 @@ dependencies = [
  "serde",
  "serde_json",
  "skrifa",
+ "tarragon-canvas",
  "tarragon-core",
  "tarragon-db",
 ]

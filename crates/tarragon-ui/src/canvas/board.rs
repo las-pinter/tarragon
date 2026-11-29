@@ -51,9 +51,15 @@ impl CanvasView {
             .zoom_range(Rangef::new(MIN_ZOOM, MAX_ZOOM))
             .drag_pan_buttons(DragPanButtons::MIDDLE);
         let images = &self.images;
+        let mut relink = None;
         let response = scene
-            .show(ui, &mut self.scene, |ui| paint_images(ui, images))
+            .show(ui, &mut self.scene, |ui| {
+                paint_images(ui, images, &mut relink);
+            })
             .response;
+        if let Some(item) = relink {
+            self.events.push(super::CanvasEvent::Relink(item));
+        }
 
         // A scene whose aspect differs from the area letterboxes, which would
         // leave the grid short of the panel edges. Keep the centre and the
@@ -238,7 +244,7 @@ pub(super) fn content_bounds() -> Rect {
 /// Paint the image items in z order. An item whose source is gone shows the
 /// placeholder even when a texture of its last file still sits in memory; an
 /// item whose texture has not arrived shows its frame, turned with the item.
-fn paint_images(ui: &mut Ui, images: &[CanvasImageRow]) {
+fn paint_images(ui: &mut Ui, images: &[CanvasImageRow], relink: &mut Option<usize>) {
     for image in images {
         let texture = if image.missing {
             None
@@ -255,14 +261,26 @@ fn paint_images(ui: &mut Ui, images: &[CanvasImageRow]) {
             )
             .with_angle(image.rotation);
             ui.painter().add(frame);
-            if image.missing {
+            if image.missing || image.failed {
+                let label = if image.missing {
+                    "Missing"
+                } else {
+                    "Can't load"
+                };
                 ui.painter().text(
                     image.rect.center(),
                     Align2::CENTER_CENTER,
-                    "Missing",
+                    label,
                     FontId::proportional(tokens::SIZE_BODY),
                     tokens::TEXT_SECONDARY,
                 );
+                let size = vec2(96.0, 30.0);
+                let at = image.rect.center() + vec2(0.0, 30.0);
+                let button =
+                    egui::Button::new(egui::RichText::new("Relink").size(tokens::SIZE_BODY));
+                if ui.put(Rect::from_center_size(at, size), button).clicked() {
+                    *relink = Some(image.item);
+                }
             }
             continue;
         };

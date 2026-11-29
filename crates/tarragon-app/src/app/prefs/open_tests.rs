@@ -14,7 +14,7 @@ use super::super::preview_tests::Rig;
 use super::open::{HOME_ID, PICKER_ID, Shared};
 use crate::app::{App, Startup};
 use crate::logging::ring::LogRing;
-use crate::picker::{FolderDialog, Picker};
+use crate::picker::{Dialog, Picker};
 use crate::thumbs::ExitWait;
 
 /// How long a test waits for the dialog thread or an open before it fails.
@@ -23,7 +23,7 @@ const LIMIT: Duration = Duration::from_secs(10);
 /// A dialog that answers at once with a fixed folder, or cancels.
 struct FakeDialog(Option<PathBuf>);
 
-impl FolderDialog for FakeDialog {
+impl Dialog for FakeDialog {
     fn pick(&self, _start: Option<&Path>) -> Option<PathBuf> {
         self.0.clone()
     }
@@ -208,4 +208,29 @@ fn a_cancelled_cache_browse_leaves_the_field_alone() {
     rig.click("Save", false);
     let read = Settings::new(&rig.app.db).get(SettingKey::CacheDir);
     assert_eq!(read.expect("read"), SettingValue::None);
+}
+
+#[test]
+fn a_cancelled_relink_clears_the_pending_item_and_the_notice() {
+    use crate::picker::Purpose;
+
+    let mut rig = Rig::new(&[], &[], 9);
+    // A cancelled relink must not leave the stale notice from a bad pick.
+    rig.app
+        .shell
+        .canvas_mut()
+        .set_notice(Some("That file cannot be shown".to_owned()));
+    rig.app.canvas_relink = Some((0, "/refs/gone.png".to_owned()));
+    let answered = install(&rig, None);
+    assert!(
+        super::open::ask_dialog(&rig.ctx, Purpose::CanvasRelink, None),
+        "the dialog starts"
+    );
+    take_answer(&mut rig, &answered);
+    assert_eq!(rig.app.canvas_relink, None, "the pending item is cleared");
+    assert_eq!(
+        rig.app.shell.canvas().notice(),
+        None,
+        "the notice is cleared"
+    );
 }

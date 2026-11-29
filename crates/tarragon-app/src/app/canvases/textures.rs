@@ -200,7 +200,7 @@ impl App {
         let visible = visible.expand2(visible.size() * VISIBLE_MARGIN);
         let mut rows = Vec::new();
         let mut keys = HashSet::new();
-        for item in &open.document.canvas().items {
+        for (index, item) in open.document.canvas().items.iter().enumerate() {
             let ItemKind::Image {
                 source: ImageSource::Path { path },
             } = &item.kind
@@ -219,7 +219,12 @@ impl App {
             });
             keys.insert(path.clone());
             rows.push(CanvasImageRow {
+                item: index,
                 missing: self.canvas_missing.contains(&path),
+                failed: self
+                    .canvas_failed
+                    .get(&path)
+                    .is_some_and(|tries| *tries >= RETRY_LIMIT),
                 path,
                 rect: Rect::from_min_size(pos2(x, y), vec2(width, height)),
                 rotation: item.transform.rotation,

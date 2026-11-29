@@ -205,14 +205,16 @@ fn freshness_holds_for_both_formats_and_fails_for_a_mixed_set() {
     let png = store
         .write_all(&super::transparent_source(30, 30), "gallery", "p", "a.png")
         .expect("png write");
-    assert!(jpeg.is_fresh(stamp, stamp));
-    assert!(png.is_fresh(stamp, stamp));
+    assert!(jpeg.is_fresh(stamp, stamp, Tier::Thumb320));
+    assert!(png.is_fresh(stamp, stamp, Tier::Thumb320));
 
-    // Swap one PNG tier for a JPEG-named file: the set now mixes extensions.
+    // Swap one PNG tier for a JPEG-named file: a request that reads that tier
+    // now sees a mixed set. The 320 tier is untouched, so it still hits.
     let jpeg_twin = png.sibling();
     std::fs::rename(&png.preview1024, &jpeg_twin.preview1024).expect("rename one tier");
-    assert!(!png.is_fresh(stamp, stamp));
-    assert!(!jpeg_twin.is_fresh(stamp, stamp));
+    assert!(png.is_fresh(stamp, stamp, Tier::Thumb320));
+    assert!(!png.is_fresh(stamp, stamp, Tier::Preview1024));
+    assert!(!jpeg_twin.is_fresh(stamp, stamp, Tier::Thumb320));
 }
 
 #[test]
@@ -221,7 +223,7 @@ fn find_entry_probes_png_then_jpeg() {
     let store = CacheStore::new(temp.path());
     assert!(
         store
-            .find_entry("gallery", "p", "a.png")
+            .find_entry("gallery", "p", "a.png", Tier::Thumb320)
             .expect("valid")
             .is_none()
     );
@@ -232,14 +234,22 @@ fn find_entry_probes_png_then_jpeg() {
         .write_all(&source(10, 10), "gallery", "j", "a.png")
         .expect("jpeg write");
     assert_eq!(
-        store.find_entry("gallery", "p", "a.png").expect("ok"),
+        store
+            .find_entry("gallery", "p", "a.png", Tier::Thumb320)
+            .expect("ok"),
         Some(png)
     );
     assert_eq!(
-        store.find_entry("gallery", "j", "a.png").expect("ok"),
+        store
+            .find_entry("gallery", "j", "a.png", Tier::Thumb320)
+            .expect("ok"),
         Some(jpeg)
     );
-    assert!(store.find_entry("gallery", "../x", "a.png").is_err());
+    assert!(
+        store
+            .find_entry("gallery", "../x", "a.png", Tier::Thumb320)
+            .is_err()
+    );
 }
 
 /// Seed the full-tier mtime of one complete set, in seconds after the epoch.
@@ -273,7 +283,7 @@ fn find_entry_prefers_the_newer_set_and_a_tie_goes_to_png() {
         seed_set(&store, TierFormat::Png, png_secs);
         seed_set(&store, TierFormat::Jpeg, jpeg_secs);
         let found = store
-            .find_entry("gallery", "both", "a.png")
+            .find_entry("gallery", "both", "a.png", Tier::Thumb320)
             .expect("valid")
             .expect("a complete set exists");
         assert_eq!(found.format, expected, "png {png_secs} jpeg {jpeg_secs}");

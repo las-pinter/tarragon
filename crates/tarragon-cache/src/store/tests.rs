@@ -339,12 +339,15 @@ fn a_fresh_cache_entry_is_a_hit() {
     };
 
     assert!(entry.all_files_exist(), "all three tiers were written");
-    assert!(entry.is_fresh(stamp, stamp), "an equal stamp is a hit");
+    assert!(
+        entry.is_fresh(stamp, stamp, Tier::Thumb320),
+        "an equal stamp is a hit"
+    );
 }
 
 #[test]
-fn a_missing_tier_file_is_a_miss() {
-    let temp = TempDir::new("miss");
+fn a_cleared_full_tier_still_serves_the_smaller_tiers() {
+    let temp = TempDir::new("cleared");
     let store = CacheStore::new(temp.path());
     let entry = store
         .write_all(&source(300, 200), "gallery", "abcd1234", "art.jpg")
@@ -353,18 +356,40 @@ fn a_missing_tier_file_is_a_miss() {
         mtime: 1000,
         size: 5000,
     };
+    // The full tier is cleared at shutdown by default, so it must not keep a
+    // smaller tier from a hit.
+    std::fs::remove_file(&entry.full).expect("clear the full tier");
 
-    std::fs::remove_file(&entry.preview1024).expect("remove one tier");
-
-    assert!(!entry.all_files_exist(), "one tier file is gone");
     assert!(
-        !entry.is_fresh(stamp, stamp),
-        "a missing tier file must be a miss"
+        entry.is_fresh(stamp, stamp, Tier::Thumb320),
+        "the 320 request stays a hit"
+    );
+    assert!(
+        entry.is_fresh(stamp, stamp, Tier::Preview1024),
+        "the 1024 request stays a hit"
+    );
+    assert!(
+        !entry.is_fresh(stamp, stamp, Tier::Full),
+        "the full request renders again"
+    );
+    assert_eq!(
+        store
+            .find_entry("gallery", "abcd1234", "art.jpg", Tier::Thumb320)
+            .expect("find"),
+        Some(entry),
+        "the 320 entry is found"
+    );
+    assert!(
+        store
+            .find_entry("gallery", "abcd1234", "art.jpg", Tier::Full)
+            .expect("find")
+            .is_none(),
+        "the full entry is not found"
     );
 }
 
 #[test]
-fn a_zero_length_tier_file_is_a_miss_in_every_tier() {
+fn a_zero_length_tier_file_is_a_miss_in_the_tiers_that_read_it() {
     let stamp = SourceStamp {
         mtime: 1000,
         size: 5000,
@@ -375,10 +400,13 @@ fn a_zero_length_tier_file_is_a_miss_in_every_tier() {
         let entry = store
             .write_all(&source(300, 200), "gallery", "abcd1234", "art.jpg")
             .expect("write the tiers");
-        assert!(entry.is_fresh(stamp, stamp), "a normal write is a hit");
+        assert!(
+            entry.is_fresh(stamp, stamp, tier),
+            "a normal write is a hit"
+        );
         assert!(
             store
-                .find_entry("gallery", "abcd1234", "art.jpg")
+                .find_entry("gallery", "abcd1234", "art.jpg", tier)
                 .expect("find")
                 .is_some(),
             "a normal write is found"
@@ -387,18 +415,27 @@ fn a_zero_length_tier_file_is_a_miss_in_every_tier() {
         std::fs::write(entry.path(tier), b"").expect("empty the tier file");
 
         assert!(
-            !entry.is_fresh(stamp, stamp),
+            !entry.is_fresh(stamp, stamp, tier),
             "an empty {} file must be a miss",
             tier.as_str()
         );
         assert!(
             store
-                .find_entry("gallery", "abcd1234", "art.jpg")
+                .find_entry("gallery", "abcd1234", "art.jpg", tier)
                 .expect("find")
                 .is_none(),
             "find_entry must not return an empty {} file",
             tier.as_str()
         );
+        // Only the tiers whose files a request reads are a miss.
+        match tier {
+            Tier::Thumb320 => assert!(!entry.is_fresh(stamp, stamp, Tier::Preview1024)),
+            Tier::Preview1024 => assert!(entry.is_fresh(stamp, stamp, Tier::Thumb320)),
+            Tier::Full => {
+                assert!(entry.is_fresh(stamp, stamp, Tier::Thumb320));
+                assert!(entry.is_fresh(stamp, stamp, Tier::Preview1024));
+            }
+        }
     }
 }
 

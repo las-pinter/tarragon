@@ -156,6 +156,22 @@ fn rename_moves_the_file_and_the_rows_and_keeps_tags_and_favorite() {
 }
 
 #[test]
+fn rename_clears_the_old_cache_files_after_the_full_tier_was_cleared() {
+    let fx = Fixture::new();
+    let (old, tiers) = fx.add_file("a.png");
+    // The full tier is cleared at shutdown by default.
+    fs::remove_file(&tiers[2]).expect("clear the full tier");
+
+    rename(&fx.db, &fx.cache, &old, "b").expect("rename");
+
+    assert_eq!(fs::read(fx.folder.join("b.png")).expect("read"), b"a.png");
+    assert!(
+        tiers[..2].iter().all(|tier| !tier.exists()),
+        "the old 320 and 1024 files are gone"
+    );
+}
+
+#[test]
 fn rename_keeps_the_extension_by_the_shared_split_rule() {
     let fx = Fixture::new();
     let (tarball, _) = fx.add_file("a.tar.gz");

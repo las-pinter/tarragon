@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 
 use tarragon_cache::store::SourceStamp;
 use tarragon_core::entity::FileInfo;
+use tarragon_core::tier::Tier;
 use tarragon_db::repository::Thumbnail;
 use tarragon_scan::scan::{build_pool, scan_folder_counted};
 
@@ -41,6 +42,7 @@ impl Pipeline {
         let uuid = self
             .db
             .get_or_create_folder_uuid(&folder_text, &new_folder_id())?;
+        self.folder_ids.insert(folder_text.clone(), uuid.clone());
         let rows: HashMap<String, _> = self
             .db
             .thumbnails_for_folder(&folder_text)?
@@ -119,6 +121,7 @@ impl Pipeline {
                     known_failure,
                     colors,
                     needs_colors,
+                    tier: Tier::Thumb320,
                 }
             })
             .collect();

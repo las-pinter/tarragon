@@ -9,7 +9,8 @@ use std::time::Duration;
 use crossbeam_channel::{SendTimeoutError, Sender};
 use image::{DynamicImage, RgbaImage};
 use tarragon_cache::store::{CacheEntry, CacheStore};
-use tarragon_cache::thumb_image;
+use tarragon_cache::{full_image, image_for_tier, thumb_image};
+use tarragon_core::tier::Tier;
 use tarragon_db::repository::ThumbnailWrite;
 use tarragon_render::color::{ColorTagConfig, ColorTags};
 
@@ -65,9 +66,9 @@ pub(super) fn run(shared: &Shared) {
                     message: "the worker panicked".to_owned(),
                 })
             });
-        let (outcome, dimensions) = match processed {
-            Ok((thumb, dimensions)) => (Ok(thumb), dimensions),
-            Err(error) => (Err(error), None),
+        let (outcome, tier_image, dimensions) = match processed {
+            Ok(rendered) => (Ok(rendered.thumb), rendered.tier_image, rendered.dimensions),
+            Err(error) => (Err(error), None, None),
         };
         // The folder may have changed while the file rendered.
         if !record(shared, &job, &outcome, asked) {
@@ -77,6 +78,8 @@ pub(super) fn run(shared: &Shared) {
             generation: job.generation,
             key: job.path,
             outcome,
+            tier: job.tier,
+            tier_image,
             dimensions,
         };
         match send(shared, result) {
@@ -165,9 +168,19 @@ fn send(shared: &Shared, mut result: ThumbResult) -> Sent {
     }
 }
 
+/// What one job produced.
+struct Rendered {
+    /// The 320 px image the gallery paints.
+    thumb: RgbaImage,
+    /// The requested tier's image when it is not the 320 tier.
+    tier_image: Option<RgbaImage>,
+    /// The original pixel size after a fresh render.
+    dimensions: Option<(u32, u32)>,
+}
+
 /// Serve one file from the cache, or render it. A fresh render also gives
 /// the pixel size of the original.
-fn process(shared: &Shared, job: &Job) -> Result<(RgbaImage, Option<(u32, u32)>), ThumbError> {
+fn process(shared: &Shared, job: &Job) -> Result<Rendered, ThumbError> {
     if let Some(error) = &job.known_failure {
         return Err(error.clone());
     }
@@ -183,15 +196,19 @@ fn process(shared: &Shared, job: &Job) -> Result<(RgbaImage, Option<(u32, u32)>)
             log_failure(&job.path, &error);
             error
         })?;
-    if let Some(image) = from_cache(shared, job, name) {
+    if let Some((thumb, tier_image)) = from_cache(shared, job, name) {
         // Eviction orders by this time, so a hit counts as an access.
         let path = tarragon_core::path_key::path_key(&job.path);
         let _ = shared.rows.send(Message::Touch(path));
-        let image = DynamicImage::ImageRgba8(image);
+        let image = DynamicImage::ImageRgba8(thumb);
         if job.needs_colors {
             send_colors(shared, job, &image);
         }
-        return Ok((image.into_rgba8(), None));
+        return Ok(Rendered {
+            thumb: image.into_rgba8(),
+            tier_image,
+            dimensions: None,
+        });
     }
     let image = (shared.render)(&job.path).map_err(|error| {
         let error = ThumbError {
@@ -212,9 +229,21 @@ fn process(shared: &Shared, job: &Job) -> Result<(RgbaImage, Option<(u32, u32)>)
         // The image is fine; only the cache failed, so the cell still shows.
         Err(error) => tracing::warn!("cannot cache {}: {error}", job.path.display()),
     }
+    let dimensions = (image.width(), image.height());
     let thumb = thumb_image(&image);
     send_colors(shared, job, &thumb);
-    Ok((thumb.into_rgba8(), Some((image.width(), image.height()))))
+    let tier_image = match job.tier {
+        // The full tier is capped like the cache file; an image under the cap
+        // moves instead of copying.
+        Tier::Full => Some(full_image(image).into_rgba8()),
+        Tier::Thumb320 => None,
+        tier @ Tier::Preview1024 => Some(image_for_tier(&image, tier).into_rgba8()),
+    };
+    Ok(Rendered {
+        thumb: thumb.into_rgba8(),
+        tier_image,
+        dimensions: Some(dimensions),
+    })
 }
 
 /// Write the log line the error card points to. A stopped render is not a
@@ -239,11 +268,12 @@ fn send_colors(shared: &Shared, job: &Job, thumb: &DynamicImage) {
     let _ = shared.rows.send(Message::Colors { path, names });
 }
 
-/// Load the 320 tier when the row and the files are fresh.
+/// Load the 320 tier when the row and the files are fresh, and the requested
+/// tier's image as well when it is not the 320 tier.
 ///
 /// A file that does not decode is a miss, because a power loss can leave a
 /// partial file that is not empty.
-fn from_cache(shared: &Shared, job: &Job, name: &str) -> Option<RgbaImage> {
+fn from_cache(shared: &Shared, job: &Job, name: &str) -> Option<(RgbaImage, Option<RgbaImage>)> {
     let stored = job.stored?;
     let entry = match shared.cache.find_entry(&job.folder, &job.uuid, name) {
         Ok(entry) => entry?,
@@ -259,13 +289,30 @@ fn from_cache(shared: &Shared, job: &Job, name: &str) -> Option<RgbaImage> {
     if !entry.is_fresh(stored, job.stamp) {
         return None;
     }
-    match image::open(&entry.thumb320) {
-        Ok(image) => Some(image.to_rgba8()),
+    let thumb = match image::open(&entry.thumb320) {
+        Ok(image) => image.to_rgba8(),
         Err(error) => {
             tracing::warn!("bad cache file {}: {error}", entry.thumb320.display());
-            None
+            return None;
         }
-    }
+    };
+    let tier_image = if job.tier == Tier::Thumb320 {
+        None
+    } else {
+        match image::open(entry.path(job.tier)) {
+            Ok(image) => Some(image.to_rgba8()),
+            Err(error) => {
+                // An older row can hold the 320 tier only; render the source.
+                tracing::debug!(
+                    "no cached {} tier of {}: {error}",
+                    job.tier,
+                    job.path.display()
+                );
+                return None;
+            }
+        }
+    };
+    Some((thumb, tier_image))
 }
 
 /// Build the row for a fresh render.

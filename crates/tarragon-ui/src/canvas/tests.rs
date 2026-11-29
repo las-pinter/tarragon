@@ -6,7 +6,7 @@ use egui::epaint::ClippedShape;
 use egui::{Context, Event, Key, Modifiers, Pos2, RawInput, Rect, vec2};
 
 use super::board::{MAX_ZOOM, MIN_ZOOM, content_bounds, scale_of};
-use super::{CanvasEvent, CanvasRow, CanvasView, LIST_WIDTH, SaveState};
+use super::{CanvasEvent, CanvasImageRow, CanvasRow, CanvasView, LIST_WIDTH, SaveState};
 
 /// One frame of the view. The shapes stay; the texture deltas are dropped
 /// because the tests paint no images.
@@ -78,6 +78,116 @@ fn press(key: Key, modifiers: Modifiers) -> Event {
     }
 }
 
+/// Every image UV the frame paints: a plain image is a textured rect, a
+/// rotated one a mesh.
+fn image_uvs(shapes: &[ClippedShape]) -> Vec<Pos2> {
+    fn collect(shape: &egui::epaint::Shape, out: &mut Vec<Pos2>) {
+        match shape {
+            egui::epaint::Shape::Mesh(mesh) => out.extend(mesh.vertices.iter().map(|v| v.uv)),
+            egui::epaint::Shape::Rect(rect) => {
+                if let Some(brush) = &rect.brush {
+                    out.extend([brush.uv.min, brush.uv.max]);
+                }
+            }
+            egui::epaint::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in shapes {
+        collect(&clipped.shape, &mut out);
+    }
+    out
+}
+
+fn image_row(rotation: f32, uv: Rect, texture: egui::TextureHandle) -> CanvasImageRow {
+    CanvasImageRow {
+        path: PathBuf::from("/refs/art.png"),
+        rect: Rect::from_min_size(Pos2::ZERO, vec2(100.0, 80.0)),
+        rotation,
+        uv,
+        missing: false,
+        texture: Some(texture),
+    }
+}
+
+#[test]
+fn an_image_row_paints_its_texture_with_the_crop_uvs() {
+    let ctx = crate::test_support::context();
+    let texture = ctx.load_texture(
+        "art",
+        egui::ColorImage::filled([4, 4], egui::Color32::WHITE),
+        egui::TextureOptions::NEAREST,
+    );
+    let uv = Rect::from_min_max(egui::pos2(0.125, 0.125), egui::pos2(0.375, 0.375));
+    let mut view = CanvasView::new();
+    view.set_images(vec![image_row(0.0, uv, texture)]);
+
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    let uvs = image_uvs(&shapes);
+    assert_eq!(uvs, [uv.min, uv.max]);
+}
+
+#[test]
+fn a_rotated_image_row_paints_a_mesh_with_the_crop_uvs() {
+    let ctx = crate::test_support::context();
+    let texture = ctx.load_texture(
+        "art",
+        egui::ColorImage::filled([4, 4], egui::Color32::WHITE),
+        egui::TextureOptions::NEAREST,
+    );
+    let uv = Rect::from_min_max(egui::pos2(0.125, 0.125), egui::pos2(0.375, 0.375));
+    let mut view = CanvasView::new();
+    view.set_images(vec![image_row(std::f32::consts::FRAC_PI_4, uv, texture)]);
+
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    let uvs = image_uvs(&shapes);
+    assert!(uvs.contains(&uv.min), "{uvs:?}");
+    assert!(uvs.contains(&uv.max), "{uvs:?}");
+}
+
+#[test]
+fn a_missing_image_shows_its_placeholder() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![CanvasImageRow {
+        path: PathBuf::from("/refs/gone.png"),
+        rect: Rect::from_min_size(Pos2::ZERO, vec2(100.0, 80.0)),
+        rotation: 0.0,
+        uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        missing: true,
+        texture: None,
+    }]);
+
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    assert!(
+        painted(&shapes).iter().any(|(text, _)| text == "Missing"),
+        "no placeholder"
+    );
+}
+
+#[test]
+fn a_missing_image_hides_a_stale_texture() {
+    let ctx = crate::test_support::context();
+    let texture = ctx.load_texture(
+        "art",
+        egui::ColorImage::filled([4, 4], egui::Color32::WHITE),
+        egui::TextureOptions::NEAREST,
+    );
+    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    let mut row = image_row(0.0, uv, texture);
+    row.missing = true;
+    let mut view = CanvasView::new();
+    view.set_images(vec![row]);
+
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    assert!(image_uvs(&shapes).is_empty(), "a stale texture painted");
+    assert!(
+        painted(&shapes).iter().any(|(text, _)| text == "Missing"),
+        "no placeholder"
+    );
+}
+
 #[test]
 fn a_row_click_selects_the_canvas_and_asks_to_open_it() {
     let ctx = crate::test_support::context();
@@ -135,9 +245,9 @@ fn ctrl_one_shows_one_to_one_and_ctrl_zero_fits_the_board() {
         view.zoom()
     );
     assert!(
-        view.scene_rect().contains_rect(content_bounds()),
+        view.visible_scene().contains_rect(content_bounds()),
         "the fit shows the whole board: {:?}",
-        view.scene_rect()
+        view.visible_scene()
     );
 }
 
@@ -148,11 +258,11 @@ fn the_zoom_stays_inside_the_range() {
     for _ in 0..40 {
         view.zoom_by(1.25, area);
     }
-    assert!((scale_of(area, view.scene_rect()) - MAX_ZOOM).abs() < 1e-4);
+    assert!((scale_of(area, view.visible_scene()) - MAX_ZOOM).abs() < 1e-4);
     for _ in 0..80 {
         view.zoom_by(0.8, area);
     }
-    assert!((scale_of(area, view.scene_rect()) - MIN_ZOOM).abs() < 1e-4);
+    assert!((scale_of(area, view.visible_scene()) - MIN_ZOOM).abs() < 1e-4);
 }
 
 #[test]
@@ -187,7 +297,7 @@ fn a_space_drag_pans_by_the_pointer_delta_in_scene_points() {
         vec![Event::PointerMoved(at + vec2(100.0, 0.0))],
     );
 
-    let moved = view.scene_rect();
+    let moved = view.visible_scene();
     let wanted = start.min.x - 100.0 / scale;
     assert!(
         (moved.min.x - wanted).abs() < 0.5,
@@ -210,11 +320,11 @@ fn a_zoom_button_updates_the_label_in_the_same_frame() {
         .map(|(_, rect)| rect.center())
         .next()
         .expect("the zoom bar's plus is painted");
-    let before = view.scene_rect().width();
+    let before = view.visible_scene().width();
 
     let shapes = draw(&ctx, &mut view, crate::test_support::click(at));
     let texts: Vec<String> = painted(&shapes).into_iter().map(|(text, _)| text).collect();
-    assert!(view.scene_rect().width() < before, "the click zooms in");
+    assert!(view.visible_scene().width() < before, "the click zooms in");
     let wanted = format!("{:.0}%", view.zoom() * 100.0);
     assert!(
         texts.contains(&wanted),
@@ -240,9 +350,9 @@ fn a_resize_at_a_zoom_limit_keeps_the_zoom_inside_the_range() {
         view.zoom()
     );
     assert!(
-        (scale_of(grown, view.scene_rect()) - MAX_ZOOM).abs() < 1e-4,
+        (scale_of(grown, view.visible_scene()) - MAX_ZOOM).abs() < 1e-4,
         "scale {}",
-        scale_of(grown, view.scene_rect())
+        scale_of(grown, view.visible_scene())
     );
 
     // The same at the least zoom with a smaller window.
@@ -255,9 +365,9 @@ fn a_resize_at_a_zoom_limit_keeps_the_zoom_inside_the_range() {
         view.zoom()
     );
     assert!(
-        (scale_of(shrunk, view.scene_rect()) - MIN_ZOOM).abs() < 1e-4,
+        (scale_of(shrunk, view.visible_scene()) - MIN_ZOOM).abs() < 1e-4,
         "scale {}",
-        scale_of(shrunk, view.scene_rect())
+        scale_of(shrunk, view.visible_scene())
     );
 }
 

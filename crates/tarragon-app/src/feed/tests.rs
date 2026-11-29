@@ -63,6 +63,8 @@ fn ok(generation: u64, key: &str) -> ThumbResult {
         generation,
         key: PathBuf::from(key),
         outcome: Ok(RgbaImage::new(2, 2)),
+        tier: tarragon_core::tier::Tier::Thumb320,
+        tier_image: None,
         dimensions: None,
     }
 }
@@ -75,6 +77,8 @@ fn err(generation: u64, key: &str, kind: ErrorKind) -> ThumbResult {
             kind,
             message: "failed".to_owned(),
         }),
+        tier: tarragon_core::tier::Tier::Thumb320,
+        tier_image: None,
         dimensions: None,
     }
 }

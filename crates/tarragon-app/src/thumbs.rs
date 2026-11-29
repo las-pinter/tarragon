@@ -12,6 +12,7 @@ use tarragon_ui::gallery::Gallery;
 use tarragon_ui::grid::{GridItem, TileError};
 use tarragon_ui::texture_budget::GRID_BUDGET_BYTES;
 
+use self::canvas::{CanvasResult, route};
 use crate::feed::{Feed, Tiles};
 use crate::pipeline::{Counters, Opened, Pipeline, PipelineError, Repaint, Results, ThumbError};
 pub use exit::{ExitClear, ExitWait};
@@ -130,6 +131,11 @@ pub struct Thumbs {
     /// The live counts of the scan and the purge, read while the pipeline
     /// sits in a thread.
     counters: Arc<Counters>,
+    /// The source paths the open canvas paints. Their results also go to the
+    /// canvas sink; the gallery still gets its 320 copy.
+    canvas_keys: HashSet<PathBuf>,
+    /// The canvas results since the last take.
+    canvas_results: Vec<CanvasResult>,
 }
 
 impl Thumbs {
@@ -161,6 +167,8 @@ impl Thumbs {
             shown: None,
             started: Instant::now(),
             repaint,
+            canvas_keys: HashSet::new(),
+            canvas_results: Vec::new(),
         }
     }
 
@@ -193,8 +201,13 @@ impl Thumbs {
         }
         let full = batch.len() == RESULTS_PER_FRAME;
         for result in batch {
-            let name = result.key.to_string_lossy().into_owned();
-            self.feed.apply(gallery, result, |image| {
+            let on_canvas = self.canvas_keys.contains(&result.key);
+            let (canvas, feed) = route(result, on_canvas);
+            if let Some(canvas) = canvas {
+                self.canvas_results.push(canvas);
+            }
+            let name = feed.key.to_string_lossy().into_owned();
+            self.feed.apply(gallery, feed, |image| {
                 ctx.load_texture(name, color_image(image), TextureOptions::LINEAR)
             });
         }
@@ -301,6 +314,19 @@ impl Thumbs {
     #[must_use]
     pub fn store_epoch(&self) -> u64 {
         self.results.store_epoch()
+    }
+
+    /// The generation current results carry. A change drops the canvas jobs
+    /// that were in flight, so the canvas asks again.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.results.generation()
+    }
+
+    /// True when the pipeline sits idle and can take a canvas request now.
+    #[must_use]
+    pub fn pipeline_idle(&self) -> bool {
+        matches!(self.slot, Slot::Idle(_))
     }
 
     /// True when the gallery holds the whole library.
@@ -524,6 +550,7 @@ pub(crate) fn color_image(image: &RgbaImage) -> ColorImage {
     ColorImage::from_rgba_unmultiplied(size, image.as_raw())
 }
 
+mod canvas;
 mod exit;
 mod handoff;
 #[cfg(test)]

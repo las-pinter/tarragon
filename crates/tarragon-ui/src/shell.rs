@@ -127,6 +127,12 @@ impl Shell {
         self.workspace = workspace;
     }
 
+    /// The Canvas workspace, to read the zoom and the save mark.
+    #[must_use]
+    pub fn canvas(&self) -> &CanvasView {
+        &self.canvas
+    }
+
     /// The Canvas workspace, for the app to set the list and the save mark.
     pub fn canvas_mut(&mut self) -> &mut CanvasView {
         &mut self.canvas

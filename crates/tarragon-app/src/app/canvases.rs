@@ -1,16 +1,38 @@
-//! The Canvases workspace wiring: the list, New, and Open.
+//! The Canvases workspace wiring: the list, the open document, and the
+//! save state. The textures live in `canvases::textures`.
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use eframe::egui::Context;
+use eframe::egui::TextureHandle;
+use tarragon_canvas::{Document, ImageSource, ItemKind};
+use tarragon_core::tier::Tier;
 use tarragon_ui::canvas::{CanvasEvent, CanvasRow, SaveState};
 use tarragon_ui::shell::Workspace;
 
 use super::App;
+use crate::canvas::autosave::Autosave;
 use crate::canvas::files::file_name;
 
+mod textures;
+
+/// The open canvas and the file it came from.
+pub(super) struct OpenCanvas {
+    pub(super) path: PathBuf,
+    pub(super) document: Document,
+}
+
+/// One uploaded canvas image texture and the tier it holds.
+pub(super) struct CanvasTexture {
+    pub(super) handle: TextureHandle,
+    pub(super) tier: Tier,
+}
+
 impl App {
-    /// Keep the canvas list and the open canvas in step with the shell.
+    /// Keep the canvas list, the open document, and its textures in step with
+    /// the shell.
     pub(super) fn sync_canvases(&mut self, ctx: &Context) {
         let workspace = self.shell.workspace();
         if workspace != self.seen_workspace {
@@ -26,6 +48,11 @@ impl App {
             self.refresh_canvas_rows();
             ctx.request_repaint();
         }
+        self.sync_canvas_generation();
+        self.take_canvas_results(ctx);
+        self.request_canvas_textures(ctx);
+        self.publish_canvas_images();
+        self.save_canvas_due(ctx);
     }
 
     /// Take the choices the Canvases view reported; true when there were any.
@@ -53,13 +80,21 @@ impl App {
         }
     }
 
-    /// Load the canvas at `path` and mark the save state.
+    /// Load the canvas at `path` and keep its document open.
     ///
     /// A canvas that cannot be read leaves no selection and no save mark, so
     /// the mark never describes a canvas that is not open.
     fn open_canvas(&mut self, path: &Path) {
         match self.canvas_store.load(path) {
-            Ok(_document) => {
+            Ok(document) => {
+                self.reset_canvas_textures();
+                self.canvas = Some(OpenCanvas {
+                    path: path.to_path_buf(),
+                    document,
+                });
+                self.canvas_autosave = Autosave::new();
+                self.canvas_failed.clear();
+                self.refresh_canvas_missing();
                 let canvas = self.shell.canvas_mut();
                 canvas.select(Some(path.to_path_buf()));
                 canvas.set_save_state(SaveState::Saved);
@@ -67,6 +102,10 @@ impl App {
             }
             Err(error) => {
                 tracing::warn!("cannot open the canvas {}: {error}", path.display());
+                self.reset_canvas_textures();
+                self.canvas = None;
+                self.canvas_missing.clear();
+                self.canvas_failed.clear();
                 let canvas = self.shell.canvas_mut();
                 canvas.select(None);
                 canvas.set_save_state(SaveState::None);
@@ -87,6 +126,64 @@ impl App {
             }
         };
         self.shell.canvas_mut().set_rows(rows);
+    }
+
+    /// Mark every image item whose file is gone. It runs on open and after a
+    /// save, never per frame.
+    fn refresh_canvas_missing(&mut self) {
+        let missing: HashSet<PathBuf> = self
+            .canvas
+            .as_ref()
+            .map(|open| {
+                open.document
+                    .canvas()
+                    .items
+                    .iter()
+                    .filter_map(|item| match &item.kind {
+                        ItemKind::Image {
+                            source: ImageSource::Path { path },
+                        } => {
+                            let path = PathBuf::from(path);
+                            (!path.is_file()).then_some(path)
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.canvas_missing = missing;
+    }
+
+    /// A folder open drops the canvas jobs that were in flight, so the canvas
+    /// asks for them again.
+    fn sync_canvas_generation(&mut self) {
+        let generation = self.thumbs.generation();
+        if generation != self.canvas_generation {
+            self.canvas_generation = generation;
+            self.canvas_inflight.clear();
+        }
+    }
+
+    /// Save the open canvas once the debounce has passed.
+    fn save_canvas_due(&mut self, ctx: &Context) {
+        if !self.canvas_autosave.take_due(Instant::now()) {
+            return;
+        }
+        let Some(open) = &self.canvas else {
+            return;
+        };
+        match self.canvas_store.save(&open.document, &open.path) {
+            Ok(()) => {
+                self.shell.canvas_mut().set_save_state(SaveState::Saved);
+                self.refresh_canvas_missing();
+            }
+            Err(error) => {
+                tracing::warn!("cannot save the canvas {}: {error}", open.path.display());
+                self.shell.canvas_mut().set_save_state(SaveState::Unsaved);
+                self.canvas_autosave.mark(Instant::now());
+            }
+        }
+        ctx.request_repaint();
     }
 }
 

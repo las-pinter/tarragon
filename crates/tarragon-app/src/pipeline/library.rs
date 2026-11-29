@@ -46,6 +46,10 @@ impl Pipeline {
         let ids = self
             .db
             .get_or_create_folder_uuids(&parents, new_folder_id)?;
+        self.folder_ids.extend(
+            ids.iter()
+                .map(|(parent, uuid)| (parent.clone(), uuid.clone())),
+        );
         let jobs = library_jobs(
             &rows,
             generation,
@@ -146,6 +150,7 @@ pub(super) fn library_jobs(
                 known_failure,
                 colors,
                 needs_colors,
+                tier: tarragon_core::tier::Tier::Thumb320,
             })
         })
         .collect()

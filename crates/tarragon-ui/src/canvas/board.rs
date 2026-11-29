@@ -7,7 +7,7 @@ use egui::{
     Rangef, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
 
-use super::CanvasView;
+use super::{CanvasImageRow, CanvasView};
 use crate::theme::points;
 use crate::tokens;
 
@@ -49,7 +49,10 @@ impl CanvasView {
         let scene = Scene::new()
             .zoom_range(Rangef::new(MIN_ZOOM, MAX_ZOOM))
             .drag_pan_buttons(DragPanButtons::MIDDLE);
-        let response = scene.show(ui, &mut self.scene, |_| {}).response;
+        let images = &self.images;
+        let response = scene
+            .show(ui, &mut self.scene, |ui| paint_images(ui, images))
+            .response;
 
         // A scene whose aspect differs from the area letterboxes, which would
         // leave the grid short of the panel edges. Keep the centre and the
@@ -212,6 +215,45 @@ impl CanvasView {
 /// The board a canvas shows when it holds nothing yet, in scene points.
 pub(super) fn content_bounds() -> Rect {
     Rect::from_center_size(Pos2::ZERO, BOARD_SIZE)
+}
+
+/// Paint the image items in z order. An item whose source is gone shows the
+/// placeholder even when a texture of its last file still sits in memory; an
+/// item whose texture has not arrived shows its frame, turned with the item.
+fn paint_images(ui: &mut Ui, images: &[CanvasImageRow]) {
+    for image in images {
+        let texture = if image.missing {
+            None
+        } else {
+            image.texture.as_ref()
+        };
+        let Some(texture) = texture else {
+            let frame = egui::epaint::RectShape::new(
+                image.rect,
+                CornerRadius::same(tokens::RADIUS_M),
+                tokens::BG_TERTIARY,
+                Stroke::new(1.0, tokens::BORDER_SUBTLE),
+                StrokeKind::Inside,
+            )
+            .with_angle(image.rotation);
+            ui.painter().add(frame);
+            if image.missing {
+                ui.painter().text(
+                    image.rect.center(),
+                    Align2::CENTER_CENTER,
+                    "Missing",
+                    FontId::proportional(tokens::SIZE_BODY),
+                    tokens::TEXT_SECONDARY,
+                );
+            }
+            continue;
+        };
+        let mut picture = egui::Image::new((texture.id(), image.rect.size())).uv(image.uv);
+        if image.rotation != 0.0 {
+            picture = picture.rotate(image.rotation, Vec2::splat(0.5));
+        }
+        picture.paint_at(ui, image.rect);
+    }
 }
 
 /// The on-screen scale of `scene` inside `area`.

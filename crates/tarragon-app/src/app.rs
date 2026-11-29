@@ -1,5 +1,6 @@
 //! The running application and its eframe frame loop.
 
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -12,9 +13,11 @@ use tarragon_db::settings::{SettingKey, SettingValue, Settings, SettingsError, W
 use tarragon_ui::Shell;
 use tarragon_ui::gallery::{Scope, scroll_offset};
 use tarragon_ui::shell::{LogPanelEvents, LogView, Workspace};
+use tarragon_ui::texture_budget::{CANVAS_BUDGET_BYTES, TextureBudget};
 
 use crate::app_names::AppNames;
 use crate::canvas::CanvasStore;
+use crate::canvas::autosave::Autosave;
 use crate::colorflag;
 use crate::crashcard;
 use crate::data_dir;
@@ -35,6 +38,7 @@ use crate::tags;
 use crate::thumbs::{ExitClear, ExitWait, Thumbs};
 use crate::window;
 
+use self::canvases::{CanvasTexture, OpenCanvas};
 use self::open_button::OpenState;
 
 /// How often the open Log panel looks for new lines. The ring cannot wake the
@@ -128,6 +132,24 @@ pub struct App {
     seen_workspace: Workspace,
     /// Whether the canvas list matches the store.
     canvas_rows_ready: bool,
+    /// The open canvas and the file it came from.
+    canvas: Option<OpenCanvas>,
+    /// The canvas image textures, keyed by source path.
+    canvas_textures: HashMap<PathBuf, CanvasTexture>,
+    /// Source paths whose file is gone.
+    canvas_missing: HashSet<PathBuf>,
+    /// The canvas requests the pipeline has not answered.
+    canvas_inflight: HashSet<PathBuf>,
+    /// The canvas sources that failed to render, with their attempt count. A
+    /// permanent failure counts as done; a transient one is tried again a
+    /// few times.
+    canvas_failed: HashMap<PathBuf, u8>,
+    /// The canvas texture budget, keyed by source path.
+    canvas_budget: TextureBudget<PathBuf>,
+    /// The autosave timer for the open canvas.
+    canvas_autosave: Autosave,
+    /// The pipeline generation the canvas requests were made under.
+    canvas_generation: u64,
 }
 
 impl App {
@@ -188,6 +210,7 @@ impl App {
         shell.preview_mut().set_max_multi_preview(max_multi_preview);
         let data_root = data_dir::data_root(path);
         let canvas_store = CanvasStore::new(&data_root, Arc::clone(&db));
+        let canvas_generation = thumbs.generation();
         let crash_path = startup
             .crash_dir
             .as_deref()
@@ -227,6 +250,14 @@ impl App {
             canvas_store,
             seen_workspace: Workspace::Gallery,
             canvas_rows_ready: false,
+            canvas: None,
+            canvas_textures: HashMap::new(),
+            canvas_missing: HashSet::new(),
+            canvas_inflight: HashSet::new(),
+            canvas_failed: HashMap::new(),
+            canvas_budget: TextureBudget::new(CANVAS_BUDGET_BYTES),
+            canvas_autosave: Autosave::new(),
+            canvas_generation,
         })
     }
 

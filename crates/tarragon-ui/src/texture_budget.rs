@@ -11,6 +11,8 @@ use std::hash::Hash;
 pub const GRID_BUDGET_BYTES: usize = 256 * 1024 * 1024;
 /// Preview budget: 128 MiB.
 pub const PREVIEW_BUDGET_BYTES: usize = 128 * 1024 * 1024;
+/// Canvas image budget: 512 MiB.
+pub const CANVAS_BUDGET_BYTES: usize = 512 * 1024 * 1024;
 
 /// Tracks texture sizes and use order under a byte cap.
 #[derive(Debug)]

@@ -35,8 +35,32 @@ pub(crate) fn fit_to_edge(source: &DynamicImage, edge: u32) -> Cow<'_, DynamicIm
 /// upscaled.
 #[must_use]
 pub fn thumb_image(source: &DynamicImage) -> DynamicImage {
-    let edge = Tier::Thumb320.max_edge().unwrap_or(320);
-    fit_to_edge(source, edge).into_owned()
+    image_for_tier(source, Tier::Thumb320)
+}
+
+/// Return `source` scaled for `tier`. The full tier is capped at the same
+/// edge the cache writes, so a fresh render and a cache hit agree.
+#[must_use]
+pub fn image_for_tier(source: &DynamicImage, tier: Tier) -> DynamicImage {
+    match tier.max_edge() {
+        Some(edge) => fit_to_edge(source, edge).into_owned(),
+        None => fit_to_edge(source, crate::store::FULL_EDGE_CAP).into_owned(),
+    }
+}
+
+/// Return `source` for the full tier, capped at the edge the cache writes.
+///
+/// It moves `source` when it is already within the cap, so a render that is
+/// under it pays no copy.
+#[must_use]
+pub fn full_image(source: DynamicImage) -> DynamicImage {
+    if source.width() <= crate::store::FULL_EDGE_CAP
+        && source.height() <= crate::store::FULL_EDGE_CAP
+    {
+        source
+    } else {
+        fit_to_edge(&source, crate::store::FULL_EDGE_CAP).into_owned()
+    }
 }
 
 /// The file format of the tier files of one source.
@@ -156,8 +180,8 @@ mod tests {
     use crate::store::CacheStore;
 
     use super::{
-        JPEG_QUALITY, TierFormat, encode_jpeg, encode_png, fit_to_edge, has_visible_alpha,
-        thumb_image,
+        JPEG_QUALITY, TierFormat, encode_jpeg, encode_png, fit_to_edge, full_image,
+        has_visible_alpha, image_for_tier, thumb_image,
     };
 
     type Rgba16Image = ImageBuffer<Rgba<u16>, Vec<u16>>;
@@ -350,5 +374,35 @@ mod tests {
         assert!(tall.width() <= 320);
         let small = synthetic_rgba(40, 30);
         assert_eq!(thumb_image(&small), small);
+    }
+
+    #[test]
+    fn the_tier_helper_scales_to_each_tier_and_full_keeps_the_source() {
+        use tarragon_core::tier::Tier;
+
+        let large = synthetic_rgba(2000, 1000);
+        let thumb = image_for_tier(&large, Tier::Thumb320);
+        assert_eq!((thumb.width(), thumb.height()), (320, 160));
+        let preview = image_for_tier(&large, Tier::Preview1024);
+        assert_eq!((preview.width(), preview.height()), (1024, 512));
+        assert_eq!(image_for_tier(&large, Tier::Full), large);
+
+        let small = synthetic_rgba(40, 30);
+        assert_eq!(image_for_tier(&small, Tier::Thumb320), small);
+    }
+
+    #[test]
+    fn the_full_tier_is_capped_like_the_cache_file() {
+        use crate::store::FULL_EDGE_CAP;
+        use tarragon_core::tier::Tier;
+
+        let huge = synthetic_rgba(9000, 10);
+        let full = image_for_tier(&huge, Tier::Full);
+        assert_eq!(full.width(), FULL_EDGE_CAP);
+        assert_eq!(full.height(), 9);
+        assert_eq!(full_image(huge).width(), FULL_EDGE_CAP);
+
+        let small = synthetic_rgba(40, 30);
+        assert_eq!(full_image(small.clone()), small);
     }
 }

@@ -39,6 +39,7 @@ use tarragon_cache::purge::PurgeProgress;
 use tarragon_cache::store::{CacheStore, SourceStamp};
 use tarragon_core::entity::FileInfo;
 use tarragon_core::error::{RenderError, ScanError};
+use tarragon_core::tier::Tier;
 use tarragon_db::{Database, DbError};
 use tarragon_render::color::extract_dominant_colors;
 use tarragon_scan::scan::{stat_file, worker_pool_size};
@@ -51,7 +52,8 @@ use worker::{ColorFn, Shared};
 
 /// The results channel holds this many results. It is small so a UI that
 /// stops reading holds back the workers instead of piling up decoded images
-/// in memory; 64 thumbs of 320 px are about 25 MiB.
+/// in memory. A gallery result is a 320 px thumbnail; a canvas result can
+/// carry a full image, so the app keeps only a few canvas requests in flight.
 const RESULT_BOUND: usize = 64;
 
 /// A render function. Tests swap it to count renders or to block.
@@ -149,6 +151,12 @@ pub struct Results {
 }
 
 impl Results {
+    /// The generation current results carry.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
     /// A count that goes up after each writer pass that stored data. A change
     /// means new rows or color tags are committed.
     #[must_use]
@@ -207,6 +215,9 @@ pub struct Pipeline {
     retried: Retried,
     /// The jobs of the last open (folder or library), kept so a dropped texture can be asked for again.
     jobs: HashMap<PathBuf, Job>,
+    /// The cache folder id of each parent folder a job was built for, so a
+    /// canvas request does not read the database for a known folder.
+    folder_ids: HashMap<String, String>,
     rows: Option<Sender<writer::Message>>,
     workers: Vec<JoinHandle<()>>,
     writer: Option<JoinHandle<()>>,
@@ -253,6 +264,7 @@ impl Pipeline {
             failures: Arc::clone(&failures),
             retried: Arc::clone(&retried),
             jobs: HashMap::new(),
+            folder_ids: HashMap::new(),
             rows: Some(row_tx.clone()),
             workers: Vec::new(),
             writer: None,
@@ -331,10 +343,88 @@ impl Pipeline {
                 stored: Some(job.stamp),
                 // A request reloads a texture; tagging stays with the open that built the job.
                 needs_colors: false,
+                // The gallery paints the 320 image. A canvas request may have
+                // left a higher tier in the stored job.
+                tier: Tier::Thumb320,
                 ..job.clone()
             })
             .collect();
         self.queue.request(jobs);
+    }
+
+    /// Queue one canvas image at `tier`, ahead of the rest.
+    ///
+    /// A canvas image can sit outside the open folder, so the job is built
+    /// from the path: its parent folder names the cache directory and gets a
+    /// cache folder id. Returns false when the file is gone, its name is not
+    /// UTF-8, or no cache folder id can be made.
+    pub fn request_canvas(&mut self, path: PathBuf, tier: Tier) -> bool {
+        let Some(info) = stat_file(&path) else {
+            return false;
+        };
+        if path.file_name().and_then(|name| name.to_str()).is_none() {
+            return false;
+        }
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let parent_key = tarragon_core::path_key::path_key(parent);
+        let uuid = if let Some(uuid) = self.folder_ids.get(&parent_key) {
+            uuid.clone()
+        } else {
+            let Ok(ids) = self
+                .db
+                .get_or_create_folder_uuids(std::slice::from_ref(&parent_key), new_folder_id)
+            else {
+                return false;
+            };
+            let Some(uuid) = ids.get(&parent_key).cloned() else {
+                return false;
+            };
+            self.folder_ids.insert(parent_key, uuid.clone());
+            uuid
+        };
+        let folder = parent.file_name().map_or_else(
+            || "root".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let stamp = SourceStamp {
+            mtime: info.mtime,
+            size: info.size,
+        };
+        let stored = self
+            .db
+            .thumbnail(&tarragon_core::path_key::path_key(&path))
+            .ok()
+            .flatten()
+            .filter(|row| row.thumbnail_cache_path.is_some())
+            .map(|row| SourceStamp {
+                mtime: row.mtime,
+                size: u64::try_from(row.size).unwrap_or(0),
+            });
+        let known_failure = self
+            .failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&path)
+            .filter(|(failed, _)| *failed == stamp)
+            .map(|(_, error)| error.clone());
+        let job = Job {
+            generation: self.generation.load(Ordering::Acquire),
+            path: path.clone(),
+            stamp,
+            stored,
+            folder,
+            uuid,
+            known_failure,
+            colors: None,
+            needs_colors: false,
+            tier,
+        };
+        self.jobs.insert(path, job.clone());
+        self.queue.request(vec![job]);
+        true
     }
 
     /// Render these files again, ahead of the rest, and forget their failures.
@@ -382,6 +472,9 @@ impl Pipeline {
             jobs.push(Job {
                 stored: None,
                 needs_colors: false,
+                // The gallery retry paints the 320 image; a canvas request may
+                // have left a higher tier in the stored job.
+                tier: Tier::Thumb320,
                 ..job.clone()
             });
         }

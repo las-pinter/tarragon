@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use image::RgbaImage;
 use tarragon_cache::store::SourceStamp;
 use tarragon_core::error::RenderError;
+use tarragon_core::tier::Tier;
 use tarragon_db::Database;
 use tarragon_render::color::ColorTagConfig;
 
@@ -76,6 +77,11 @@ pub struct ThumbResult {
     pub key: PathBuf,
     /// The 320 px thumbnail as RGBA8, or the failure.
     pub outcome: Result<RgbaImage, ThumbError>,
+    /// The tier the requester asked for.
+    pub tier: Tier,
+    /// The requested tier's image when it is not the 320 tier. The canvas
+    /// paints this; the gallery keeps `outcome`.
+    pub tier_image: Option<RgbaImage>,
     /// The pixel size of the original after a fresh render. A cache hit gives
     /// none, because the stored row already gave it at the open.
     pub dimensions: Option<(u32, u32)>,
@@ -101,6 +107,9 @@ pub(super) struct Job {
     /// True when a cache hit must still extract colors, because the path has
     /// no `auto_color` tag yet. A render always extracts.
     pub(super) needs_colors: bool,
+    /// The tier the requester wants decoded. The gallery asks for the 320 tier;
+    /// a canvas asks for the tier its on-screen size needs.
+    pub(super) tier: Tier,
 }
 
 /// The paths whose job extracts colors because the file has none yet.

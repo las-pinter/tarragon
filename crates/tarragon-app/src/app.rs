@@ -222,7 +222,7 @@ impl App {
                 shell.show_crash_report(report);
                 path
             });
-        Ok(Self {
+        let mut app = Self {
             db,
             window_state,
             shell,
@@ -262,7 +262,11 @@ impl App {
             canvas_autosave: Autosave::new(),
             canvas_generation,
             canvas_strip,
-        })
+        };
+        // The tile menu offers the canvases before the Canvases view is
+        // opened.
+        app.refresh_canvas_rows();
+        Ok(app)
     }
 
     /// Whether the window was maximized at the last exit. A fresh state reads

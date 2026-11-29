@@ -1,13 +1,15 @@
 //! The board: the scene, the dot grid, the minimap, the zoom bar, and the
 //! geometry helpers. Selection lives in [`super::selection`].
 
+use std::collections::HashMap;
+
 use egui::containers::{DragPanButtons, Scene};
 use egui::{
     Align2, Area, Button, CornerRadius, FontId, Frame, Id, Key, Margin, Modifiers, Order, Pos2,
     Rangef, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
 
-use super::{CanvasImageRow, CanvasView};
+use super::{CanvasImageRow, CanvasView, ItemTransform};
 use crate::theme::points;
 use crate::tokens;
 
@@ -51,10 +53,11 @@ impl CanvasView {
             .zoom_range(Rangef::new(MIN_ZOOM, MAX_ZOOM))
             .drag_pan_buttons(DragPanButtons::MIDDLE);
         let images = &self.images;
+        let preview = &self.preview;
         let mut relink = None;
         let response = scene
             .show(ui, &mut self.scene, |ui| {
-                paint_images(ui, images, &mut relink);
+                paint_images(ui, images, preview, &mut relink);
             })
             .response;
         if let Some(item) = relink {
@@ -246,8 +249,18 @@ pub(super) fn content_bounds() -> Rect {
 /// Paint the image items in z order. An item whose source is gone shows the
 /// placeholder even when a texture of its last file still sits in memory; an
 /// item whose texture has not arrived shows its frame, turned with the item.
-fn paint_images(ui: &mut Ui, images: &[CanvasImageRow], relink: &mut Option<usize>) {
+/// A gesture's preview transform replaces an item's stored frame while it
+/// drags.
+fn paint_images(
+    ui: &mut Ui,
+    images: &[CanvasImageRow],
+    preview: &HashMap<usize, ItemTransform>,
+    relink: &mut Option<usize>,
+) {
     for image in images {
+        let (rect, rotation) = preview
+            .get(&image.item)
+            .map_or((image.rect, image.rotation), ItemTransform::frame);
         let texture = if image.missing {
             None
         } else {
@@ -255,13 +268,13 @@ fn paint_images(ui: &mut Ui, images: &[CanvasImageRow], relink: &mut Option<usiz
         };
         let Some(texture) = texture else {
             let frame = egui::epaint::RectShape::new(
-                image.rect,
+                rect,
                 CornerRadius::same(tokens::RADIUS_M),
                 tokens::BG_TERTIARY,
                 Stroke::new(1.0, tokens::BORDER_SUBTLE),
                 StrokeKind::Inside,
             )
-            .with_angle(image.rotation);
+            .with_angle(rotation);
             ui.painter().add(frame);
             if image.missing || image.failed {
                 let label = if image.missing {
@@ -270,14 +283,14 @@ fn paint_images(ui: &mut Ui, images: &[CanvasImageRow], relink: &mut Option<usiz
                     "Can't load"
                 };
                 ui.painter().text(
-                    image.rect.center(),
+                    rect.center(),
                     Align2::CENTER_CENTER,
                     label,
                     FontId::proportional(tokens::SIZE_BODY),
                     tokens::TEXT_SECONDARY,
                 );
                 let size = vec2(96.0, 30.0);
-                let at = image.rect.center() + vec2(0.0, 30.0);
+                let at = rect.center() + vec2(0.0, 30.0);
                 let button =
                     egui::Button::new(egui::RichText::new("Relink").size(tokens::SIZE_BODY));
                 if ui.put(Rect::from_center_size(at, size), button).clicked() {
@@ -286,11 +299,11 @@ fn paint_images(ui: &mut Ui, images: &[CanvasImageRow], relink: &mut Option<usiz
             }
             continue;
         };
-        let mut picture = egui::Image::new((texture.id(), image.rect.size())).uv(image.uv);
-        if image.rotation != 0.0 {
-            picture = picture.rotate(image.rotation, Vec2::splat(0.5));
+        let mut picture = egui::Image::new((texture.id(), rect.size())).uv(image.uv);
+        if rotation != 0.0 {
+            picture = picture.rotate(rotation, Vec2::splat(0.5));
         }
-        picture.paint_at(ui, image.rect);
+        picture.paint_at(ui, rect);
     }
 }
 

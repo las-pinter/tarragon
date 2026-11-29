@@ -7,6 +7,7 @@ publish = false
 license.workspace = true
 
 [dependencies]
+tarragon-canvas.workspace = true
 tarragon-core.workspace = true
 egui.workspace = true
 egui_dock = { workspace = true, features = ["serde"] }

@@ -10,14 +10,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use tarragon_canvas::{Canvas, Document, is_temp_name, temp_path};
-use tarragon_core::file_name::{copy_name, validate_file_stem};
+use tarragon_canvas::{Canvas, Document};
 use tarragon_core::path_key::path_key;
 use tarragon_db::Database;
 
 use crate::fileops::{self, FileOpError};
 
 pub mod autosave;
+pub(crate) mod files;
+
+use self::files::{copy_atomic, copy_path, name_of, parent_of, sweep_temps, target_in};
 
 /// The managed canvas folder under the data root.
 pub const CANVAS_DIRNAME: &str = "canvases";
@@ -302,7 +304,11 @@ impl CanvasStore {
     ///
     /// Returns [`StoreError::Canvas`] when the file cannot be read.
     pub fn load(&self, path: &Path) -> Result<Document, StoreError> {
-        sweep_temps(parent_of(path), SystemTime::now());
+        // Only the managed folder is the app's to clean. A canvas elsewhere
+        // lives in a folder the app does not own.
+        if parent_of(path) == self.root.as_path() {
+            sweep_temps(&self.root, SystemTime::now());
+        }
         let canvas = tarragon_canvas::load(path)?;
         self.keep_in_list(path, "load");
         Ok(Document::new(canvas))
@@ -425,103 +431,6 @@ impl CanvasStore {
         }
         Ok(())
     }
-}
-
-/// The free "name copy" path beside `path`.
-fn copy_path(path: &Path) -> PathBuf {
-    let parent = parent_of(path);
-    let name = path
-        .file_name()
-        .and_then(OsStr::to_str)
-        .unwrap_or(CANVAS_EXTENSION);
-    let copy = copy_name(name, |candidate| parent.join(candidate).exists());
-    parent.join(copy)
-}
-
-/// The folder that holds `path`, or the current folder for a bare name.
-fn parent_of(path: &Path) -> &Path {
-    path.parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."))
-}
-
-/// The canvas name of `path`.
-fn name_of(path: &Path) -> String {
-    path.file_stem()
-        .and_then(OsStr::to_str)
-        .unwrap_or_default()
-        .to_owned()
-}
-
-/// The file name for a canvas named `name`.
-fn file_name(name: &str) -> String {
-    format!("{name}.{CANVAS_EXTENSION}")
-}
-
-/// The canvas path for `name` in `folder`, refused when the name would leave
-/// the folder.
-fn target_in(folder: &Path, name: &str) -> Result<PathBuf, StoreError> {
-    check_name(name)?;
-    let target = folder.join(file_name(name));
-    if parent_of(&target) != folder {
-        return Err(StoreError::InvalidName {
-            name: name.to_owned(),
-        });
-    }
-    Ok(target)
-}
-
-/// Copy `from` to `to` through a temp file, so a kill leaves no half copy.
-fn copy_atomic(from: &Path, to: &Path) -> std::io::Result<()> {
-    let temp = temp_path(to);
-    let result = std::fs::copy(from, &temp).and_then(|_| std::fs::rename(&temp, to));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    result
-}
-
-/// Remove the temp files in `folder` that are older than [`STALE_TEMP_AGE`].
-fn sweep_temps(folder: &Path, now: SystemTime) {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if !is_temp_name(&name.to_string_lossy()) {
-            continue;
-        }
-        let path = entry.path();
-        let stale = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .is_ok_and(|modified| {
-                now.duration_since(modified)
-                    .is_ok_and(|age| age >= STALE_TEMP_AGE)
-            });
-        if stale && let Err(error) = std::fs::remove_file(&path) {
-            tracing::warn!(
-                "cannot remove the stale canvas temp {}: {error}",
-                path.display()
-            );
-        }
-    }
-}
-
-/// Refuse a name that cannot be a portable file stem.
-fn check_name(name: &str) -> Result<(), StoreError> {
-    let invalid = || StoreError::InvalidName {
-        name: name.to_owned(),
-    };
-    // The shared rules cover the empty, dot, edge, and length cases; these are
-    // the extra characters Windows refuses in a file name.
-    if name
-        .chars()
-        .any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
-    {
-        return Err(invalid());
-    }
-    validate_file_stem(name, CANVAS_EXTENSION, |_| false).map_err(|_| invalid())
 }
 
 #[cfg(test)]

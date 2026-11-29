@@ -11,9 +11,10 @@ use tarragon_db::Database;
 use tarragon_db::settings::{SettingKey, SettingValue, Settings, SettingsError, WindowState};
 use tarragon_ui::Shell;
 use tarragon_ui::gallery::{Scope, scroll_offset};
-use tarragon_ui::shell::{LogPanelEvents, LogView};
+use tarragon_ui::shell::{LogPanelEvents, LogView, Workspace};
 
 use crate::app_names::AppNames;
+use crate::canvas::CanvasStore;
 use crate::colorflag;
 use crate::crashcard;
 use crate::data_dir;
@@ -121,6 +122,12 @@ pub struct App {
     menu: menu::MenuState,
     /// The perf log, when one was asked for.
     perf: Option<PerfLog>,
+    /// The canvas files: the managed folder and the external list.
+    canvas_store: CanvasStore,
+    /// The workspace the shell showed last frame.
+    seen_workspace: Workspace,
+    /// Whether the canvas list matches the store.
+    canvas_rows_ready: bool,
 }
 
 impl App {
@@ -179,6 +186,8 @@ impl App {
         let open_button = OpenState::new(AppNames::start(repaint_of(&repaint_ctx)));
         let max_multi_preview = max_multi_preview(&db);
         shell.preview_mut().set_max_multi_preview(max_multi_preview);
+        let data_root = data_dir::data_root(path);
+        let canvas_store = CanvasStore::new(&data_root, Arc::clone(&db));
         let crash_path = startup
             .crash_dir
             .as_deref()
@@ -197,7 +206,7 @@ impl App {
             debug,
             guard,
             thumbs,
-            data_root: data_dir::data_root(path),
+            data_root,
             cache_root,
             repaint_ctx,
             folder_counts,
@@ -215,6 +224,9 @@ impl App {
             crash_path,
             menu: menu::MenuState::default(),
             perf: PerfLog::new(startup.perf_log, startup.frame_run),
+            canvas_store,
+            seen_workspace: Workspace::Gallery,
+            canvas_rows_ready: false,
         })
     }
 
@@ -472,6 +484,7 @@ impl eframe::App for App {
             debug: self.debug,
         };
         let events = self.shell.show_with_log(ui, &view);
+        self.sync_canvases(&ctx);
         self.apply_crash_events();
         let revision = self.shell.selection_revision();
         if tags::selection_changed(&mut self.seen_selection, revision) {
@@ -562,6 +575,7 @@ impl eframe::App for App {
 }
 
 mod busy;
+mod canvases;
 mod card;
 mod crash;
 #[cfg(test)]

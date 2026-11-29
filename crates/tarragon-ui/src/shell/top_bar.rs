@@ -5,12 +5,13 @@ use std::time::Instant;
 
 use egui::epaint::{PathShape, PathStroke};
 use egui::{
-    Align, Color32, CornerRadius, FontFamily, FontId, Frame, Galley, Id, Layout, Margin, Popup,
-    Pos2, RichText, Sense, TextEdit, Ui, Vec2, vec2,
+    Align, Button, Color32, CornerRadius, FontFamily, FontId, Frame, Galley, Id, Layout, Margin,
+    Popup, Pos2, RichText, Sense, TextEdit, Ui, Vec2, vec2,
 };
 
-use super::Shell;
 use super::prefs::MenuEvent;
+use super::{Shell, Workspace};
+use crate::canvas::SaveState;
 use crate::fonts;
 use crate::theme::points;
 use crate::tokens;
@@ -72,6 +73,12 @@ impl Shell {
             ui.add_space(tokens::SPACING_L);
             self.menus(ui, ctx);
             ui.add_space(tokens::SPACING_L);
+            if let Some(workspace) = workspace_switch(ui, self.workspace) {
+                self.set_workspace(workspace);
+                // The Canvases overlays are Areas and paint from the next frame.
+                ctx.request_repaint();
+            }
+            ui.add_space(tokens::SPACING_L);
             self.search_row(ui);
         });
     }
@@ -83,7 +90,10 @@ impl Shell {
     fn search_row(&mut self, ui: &mut Ui) {
         let buttons = 2.0 * widgets::ICON_BUTTON_SIZE + tokens::SPACING_XS;
         let room = (ui.available_width() - buttons - tokens::SPACING_L).max(0.0);
-        if room < SEARCH_MIN_WIDTH {
+        if self.workspace == Workspace::Canvases {
+            // The board fills the room; the save mark sits with the icons.
+            ui.add_space(room);
+        } else if room < SEARCH_MIN_WIDTH {
             // A hidden field cannot take focus, so a shortcut pressed now must
             // not steal the keys once the window grows.
             self.gallery.drop_search_focus_request();
@@ -105,6 +115,12 @@ impl Shell {
             ui.add_space(tokens::SPACING_XS);
             if widgets::icon_button(ui, Icon::Log, self.log_visible()).clicked() {
                 self.toggle_log();
+            }
+            if self.workspace == Workspace::Canvases
+                && let Some(label) = self.canvas.save_state().label()
+            {
+                ui.add_space(tokens::SPACING_L);
+                save_mark(ui, self.canvas.save_state(), label);
             }
         });
     }
@@ -285,3 +301,59 @@ fn chip_size(galley: &Galley) -> Vec2 {
 
 #[cfg(test)]
 mod tests;
+
+/// Draw the Gallery and Canvases switch. Returns the workspace the user picked.
+fn workspace_switch(ui: &mut Ui, current: Workspace) -> Option<Workspace> {
+    let mut picked = None;
+    Frame::new()
+        .fill(tokens::BG_TERTIARY)
+        .corner_radius(CornerRadius::same(tokens::RADIUS_L))
+        .inner_margin(Margin::same(3))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.horizontal_centered(|ui| {
+                for workspace in [Workspace::Gallery, Workspace::Canvases] {
+                    let selected = workspace == current;
+                    let text = RichText::new(workspace.label())
+                        .size(tokens::SIZE_BODY)
+                        .color(if selected {
+                            tokens::TEXT_PRIMARY
+                        } else {
+                            tokens::TEXT_TERTIARY
+                        });
+                    let button = Button::new(text)
+                        .fill(if selected {
+                            tokens::SURFACE_HIGHLIGHT
+                        } else {
+                            Color32::TRANSPARENT
+                        })
+                        .corner_radius(CornerRadius::same(tokens::RADIUS_M))
+                        .min_size(vec2(0.0, 26.0));
+                    if ui.add(button).clicked() {
+                        picked = Some(workspace);
+                    }
+                }
+            });
+        });
+    picked
+}
+
+/// Draw the save mark: a colored dot and the state text.
+///
+/// The caller draws it in a right-to-left row, so the text comes first and the
+/// dot lands on its left.
+fn save_mark(ui: &mut Ui, state: SaveState, label: &str) {
+    let color = match state {
+        SaveState::Saved => tokens::BADGE_FG_SAGE,
+        SaveState::Unsaved => tokens::AMBER_ACCENT,
+        SaveState::Saving | SaveState::None => tokens::TEXT_SECONDARY,
+    };
+    ui.label(
+        RichText::new(label)
+            .size(tokens::SIZE_CAPTION)
+            .color(tokens::TEXT_SECONDARY),
+    );
+    ui.add_space(tokens::SPACING_XS);
+    let (rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+    ui.painter().circle_filled(rect.center(), 3.0, color);
+}

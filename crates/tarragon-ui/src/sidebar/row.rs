@@ -99,7 +99,7 @@ pub fn show_tree_row(
 
 /// The fill and text colors of a row: the coral selection, the hover step,
 /// or no fill. The marks take the text color, as the page draws them.
-pub(super) fn row_colors(selected: bool, hovered: bool) -> (Color32, Color32) {
+pub(crate) fn row_colors(selected: bool, hovered: bool) -> (Color32, Color32) {
     if selected {
         (tokens::CORAL_DARK, tokens::CORAL_STRONG)
     } else if hovered {
@@ -126,7 +126,7 @@ fn paint_count(painter: &Painter, count: u32, right: f32, rect: Rect) -> f32 {
 
 /// Draw a one-line name from `x`, centred in `rect`, cut with an ellipsis
 /// before `right`. A selected name takes the medium face.
-pub(super) fn paint_name(
+pub(crate) fn paint_name(
     painter: &Painter,
     name: &str,
     x: f32,

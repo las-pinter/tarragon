@@ -1026,6 +1026,32 @@ A chord with an extra Shift or Alt does not act.
 Reason: the shortcuts save a trip to the menu. The menu bar menus on both design sets carry
 no shortcut text, so they stay free of it.
 
+## Canvas list rows and save mark
+
+Before: `design/redesign/canvas.html` draws each canvas row with a canvas
+outline icon, the name, and the image count at the right. Its top bar draws a
+green check before "Saved".
+
+After: a row shows the name only, without the icon and the count. The top bar
+draws a filled dot in the state colour (sage for saved, amber for unsaved,
+secondary text for saving) before the state text.
+
+Reason: a count needs every canvas file parsed when the list is read, and the
+list stays cheap. The mark reports three states, and a dot in the state colour
+shows them; the page draws only the saved check.
+
+## Workspace switch
+
+Before: `design/redesign/canvas.html` centers the Gallery/Canvases switch in the
+top bar with `margin: 0 auto`.
+
+After: the switch sits between the menus and the search field, and shows in both
+workspaces.
+
+Reason: the shared top bar keeps the search field in the middle of the Gallery
+workspace. A centered switch would move sideways every time the workspace
+changed, because the field only shows in Gallery.
+
 ## Redesign deltas
 
 Before: `design/redesign/` draws the main window, the multi-selection, the
@@ -1036,6 +1062,10 @@ names a section holds its detail there.
 
 - Body text stays at 12 pt where the pages give 13 px. Rows, fields, and
   buttons keep the pages' heights.
+- The Gallery/Canvases switch sits after the menus in both workspaces, not
+  centered as the canvas page draws it. See "Workspace switch".
+- A canvas row shows its name only, and the save mark is a state-coloured dot
+  before the text. See "Canvas list rows and save mark".
 - Weights of 600 use Roboto Medium; egui cannot select a weight, and the
   bundled faces are Regular, Medium, and Bold. See "Dock chrome".
 - The text field focus ring is the light coral `#f0997b`, not `#e06540`.

@@ -10,9 +10,10 @@ use tarragon_core::path_key::path_key;
 use tarragon_core::testing::run_tag;
 use tarragon_db::Database;
 
+use super::files::sweep_temps;
 use super::{
     CANVAS_DIRNAME, CanvasStore, EXTERNAL_BACKUP_KEY, EXTERNAL_KEY, STALE_TEMP_AGE, StoreError,
-    TrashOp, sweep_temps,
+    TrashOp,
 };
 use crate::fileops::FileOpError;
 
@@ -273,6 +274,40 @@ fn loading_an_external_canvas_remembers_it() {
         .load(&external)
         .expect("load the external canvas again");
     assert_eq!(store.list().expect("list the canvases").len(), 1);
+}
+
+#[test]
+fn loading_an_external_canvas_sweeps_no_temp_beside_it() {
+    let root = TempRoot::new();
+    let store = root.store();
+    let elsewhere = root.path.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("make the external folder");
+    let external = elsewhere.join("Story.tcanvas");
+    tarragon_canvas::save(&Canvas::default(), &external).expect("write the canvas");
+    let stale = elsewhere.join(".tcanvas-tmp-1-1");
+    let file = std::fs::File::create(&stale).expect("write the temp");
+    file.set_modified(SystemTime::now() - 10 * STALE_TEMP_AGE)
+        .expect("age the temp");
+
+    store.load(&external).expect("load the external canvas");
+    assert!(
+        stale.is_file(),
+        "a folder the app does not own is not swept"
+    );
+}
+
+#[test]
+fn loading_a_managed_canvas_sweeps_its_folder() {
+    let root = TempRoot::new();
+    let store = root.store();
+    let managed = store.create("Board").expect("create the canvas");
+    let stale = root.path.join(CANVAS_DIRNAME).join(".tcanvas-tmp-2-2");
+    let file = std::fs::File::create(&stale).expect("write the temp");
+    file.set_modified(SystemTime::now() - 10 * STALE_TEMP_AGE)
+        .expect("age the temp");
+
+    store.load(&managed).expect("load the managed canvas");
+    assert!(!stale.exists(), "the managed folder is swept");
 }
 
 #[test]

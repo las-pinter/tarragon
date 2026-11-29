@@ -2,6 +2,8 @@
 
 mod app;
 mod app_names;
+#[allow(dead_code, reason = "the store has no caller yet")]
+mod canvas;
 mod cli;
 mod clipboard;
 mod colorflag;

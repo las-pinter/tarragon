@@ -11,7 +11,7 @@ mod model;
 
 use std::path::PathBuf;
 
-pub use file::{FORMAT_VERSION, load, save};
+pub use file::{FORMAT_VERSION, is_temp_name, load, save, temp_path};
 pub use geometry::{
     DROP_CELL_HEIGHT, DROP_GAP, Handle, MIN_CROP, MIN_SIZE, Placement, ROTATION_SNAP, clamp_crop,
     drop_grid, snap_rotation,

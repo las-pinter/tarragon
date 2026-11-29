@@ -6,7 +6,7 @@ use egui::epaint::ClippedShape;
 use egui::{Context, Event, Key, Modifiers, Pos2, RawInput, Rect, vec2};
 
 use super::board::{MAX_ZOOM, MIN_ZOOM, content_bounds, scale_of};
-use super::{CanvasEvent, CanvasImageRow, CanvasRow, CanvasView, LIST_WIDTH, SaveState};
+use super::{CanvasEvent, CanvasImageRow, CanvasRow, CanvasView, LIST_WIDTH, SaveState, StripItem};
 
 /// One frame of the view. The shapes stay; the texture deltas are dropped
 /// because the tests paint no images.
@@ -368,6 +368,220 @@ fn a_resize_at_a_zoom_limit_keeps_the_zoom_inside_the_range() {
         (scale_of(shrunk, view.visible_scene()) - MIN_ZOOM).abs() < 1e-4,
         "scale {}",
         scale_of(shrunk, view.visible_scene())
+    );
+}
+
+/// A strip of `cells` items, the first one textured.
+fn strip(ctx: &Context, cells: usize) -> Vec<StripItem> {
+    let texture = ctx.load_texture(
+        "cell",
+        egui::ColorImage::filled([4, 4], egui::Color32::WHITE),
+        egui::TextureOptions::NEAREST,
+    );
+    (0..cells)
+        .map(|index| StripItem {
+            path: PathBuf::from(format!("/refs/{index}.png")),
+            texture: if index == 0 {
+                Some(texture.clone())
+            } else {
+                None
+            },
+        })
+        .collect()
+}
+
+/// Open the strip's folder menu and click `entry` in it.
+fn strip_menu(ctx: &Context, view: &mut CanvasView, folder: &str, entry: &str) {
+    draw(ctx, view, Vec::new());
+    let at = text_rect(ctx, view, folder).center();
+    draw(ctx, view, crate::test_support::click(at));
+    // The popup paints from the frame after it opens.
+    let shapes = draw(ctx, view, Vec::new());
+    let at = painted(&shapes)
+        .into_iter()
+        .find(|(text, _)| text == entry)
+        .unwrap_or_else(|| panic!("the menu holds {entry:?}"))
+        .1
+        .center();
+    draw(ctx, view, crate::test_support::click(at));
+}
+
+#[test]
+fn the_strip_paints_its_textured_cells_and_keeps_them_visible() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_rows(vec![row("Board")]);
+    view.set_strip(strip(&ctx, 2));
+
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    // A shared scroll-area id makes egui paint its clash warning ("First use
+    // of ScrollArea ID ...") into the frame.
+    assert!(
+        !painted(&shapes)
+            .iter()
+            .any(|(text, _)| text.contains("ScrollArea")),
+        "the list and the strip keep separate scroll states"
+    );
+    let visible = view.visible_strip_paths();
+    assert!(
+        visible.contains(&PathBuf::from("/refs/0.png")),
+        "{visible:?}"
+    );
+    assert!(
+        visible.contains(&PathBuf::from("/refs/1.png")),
+        "{visible:?}"
+    );
+    assert_eq!(
+        image_uvs(&shapes),
+        [Pos2::ZERO, Pos2::new(1.0, 1.0)],
+        "the textured cell paints its whole image"
+    );
+}
+
+#[test]
+fn the_strip_menu_asks_for_a_folder() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_strip_folder(Some(PathBuf::from("/refs/sketches")), false);
+    draw(&ctx, &mut view, Vec::new());
+    let at = text_rect(&ctx, &mut view, "sketches").center();
+    draw(&ctx, &mut view, crate::test_support::click(at));
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    let texts: Vec<String> = painted(&shapes).into_iter().map(|(text, _)| text).collect();
+    assert!(
+        texts.iter().any(|text| text == "Choose folder…"),
+        "{texts:?}"
+    );
+    assert!(
+        !texts.iter().any(|text| text == "Follow the Gallery"),
+        "the follow entry shows only after a pick: {texts:?}"
+    );
+
+    let at = painted(&shapes)
+        .into_iter()
+        .find(|(text, _)| text == "Choose folder…")
+        .expect("the folder entry")
+        .1
+        .center();
+    draw(&ctx, &mut view, crate::test_support::click(at));
+    assert_eq!(view.take_events(), [CanvasEvent::PickStripFolder]);
+}
+
+#[test]
+fn the_strip_menu_follows_the_gallery_again() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_strip_folder(Some(PathBuf::from("/refs/sketches")), true);
+    strip_menu(&ctx, &mut view, "sketches", "Follow the Gallery");
+    assert_eq!(view.take_events(), [CanvasEvent::FollowGallery]);
+}
+
+#[test]
+fn a_screen_point_maps_to_its_scene_point() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_scene_rect(Rect::from_center_size(Pos2::ZERO, vec2(1000.0, 700.0)));
+    // The board fills the screen right of the list; its scale is the smaller
+    // of the two axis ratios, 1140/1000, so one scene point is 1.14 points.
+    draw(&ctx, &mut view, Vec::new());
+    assert!((view.zoom() - 1.14).abs() < 1e-3, "zoom {}", view.zoom());
+
+    let centre = view
+        .point_to_scene(Pos2::new(830.0, 450.0))
+        .expect("the board holds its centre");
+    assert!(centre[0].abs() < 0.5 && centre[1].abs() < 0.5, "{centre:?}");
+
+    let corner = view
+        .point_to_scene(Pos2::new(830.0 + 114.0, 450.0 + 57.0))
+        .expect("the board holds the point");
+    assert!((corner[0] - 100.0).abs() < 1.0, "{corner:?}");
+    assert!((corner[1] - 50.0).abs() < 1.0, "{corner:?}");
+
+    assert!(view.point_to_scene(Pos2::new(10.0, 10.0)).is_none());
+}
+
+#[test]
+fn a_strip_drag_released_over_the_board_reports_the_scene_point() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_strip(strip(&ctx, 1));
+    // The first frame records the strip cells and the board area.
+    draw(&ctx, &mut view, Vec::new());
+    let from = view.strip_rect(0).center();
+    let to = Pos2::new(LIST_WIDTH.midpoint(1400.0), 450.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(from), button(from, true)],
+    );
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(from + vec2(20.0, 20.0))],
+    );
+    let expected = view.point_to_scene(to).expect("the board holds the point");
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(to), button(to, false)],
+    );
+
+    let events = view.take_events();
+    let [CanvasEvent::DropImages { paths, at }] = events.as_slice() else {
+        panic!("expected one drop, got {events:?}");
+    };
+    assert_eq!(paths, &[PathBuf::from("/refs/0.png")]);
+    assert!(
+        (at[0] - expected[0]).abs() < 0.5,
+        "{at:?} against {expected:?}"
+    );
+    assert!(
+        (at[1] - expected[1]).abs() < 0.5,
+        "{at:?} against {expected:?}"
+    );
+}
+
+#[test]
+fn a_strip_drag_released_beside_the_board_reports_nothing() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_strip(strip(&ctx, 1));
+    draw(&ctx, &mut view, Vec::new());
+    let from = view.strip_rect(0).center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(from), button(from, true)],
+    );
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(from + vec2(20.0, 20.0))],
+    );
+    let beside = Pos2::new(10.0, 10.0);
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(beside), button(beside, false)],
+    );
+
+    assert!(
+        view.take_events().is_empty(),
+        "a drop outside the board is lost"
     );
 }
 

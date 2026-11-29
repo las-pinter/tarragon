@@ -24,6 +24,8 @@ pub enum Purpose {
     OpenFolder,
     /// The folder that holds the thumbnail cache.
     CacheDir,
+    /// The folder the canvas image strip shows.
+    CanvasStrip,
 }
 
 /// Something that asks the user for a folder and waits for the answer.

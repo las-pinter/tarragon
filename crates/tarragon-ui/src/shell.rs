@@ -240,6 +240,12 @@ impl Shell {
         self.gallery.selection_revision()
     }
 
+    /// The gallery, for the app to read what it shows.
+    #[must_use]
+    pub fn gallery(&self) -> &Gallery {
+        &self.gallery
+    }
+
     /// The gallery, for the app to set tile textures and read the visible tiles.
     pub fn gallery_mut(&mut self) -> &mut Gallery {
         &mut self.gallery

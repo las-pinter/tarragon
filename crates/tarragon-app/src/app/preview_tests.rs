@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use eframe::App as _;
 use eframe::Frame;
-use eframe::egui::{Context, Event, Modifiers, PointerButton, vec2};
+use eframe::egui::{Context, Event, Modifiers, PointerButton, RawInput, vec2};
 use image::{Rgba, RgbaImage};
 use tarragon_db::repository::ThumbnailWrite;
 use tarragon_ui::gallery::Scope;
@@ -79,6 +79,17 @@ impl Rig {
     pub(super) fn frame(&mut self, events: Vec<Event>) -> (Vec<String>, usize) {
         let (app, frame) = (&mut self.app, &mut self.frame);
         let painted = test_ui::frame(&self.ctx, events, &mut |ui| app.ui(ui, frame));
+        (
+            painted.texts.into_iter().map(|t| t.0).collect(),
+            painted.pictures,
+        )
+    }
+
+    /// Draw one frame with a prepared input. Returns the texts and the picture
+    /// count.
+    pub(super) fn frame_input(&mut self, input: RawInput) -> (Vec<String>, usize) {
+        let (app, frame) = (&mut self.app, &mut self.frame);
+        let painted = test_ui::frame_input(&self.ctx, input, &mut |ui| app.ui(ui, frame));
         (
             painted.texts.into_iter().map(|t| t.0).collect(),
             painted.pictures,

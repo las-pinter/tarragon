@@ -38,7 +38,7 @@ use crate::tags;
 use crate::thumbs::{ExitClear, ExitWait, Thumbs};
 use crate::window;
 
-use self::canvases::{CanvasTexture, OpenCanvas};
+use self::canvases::{CanvasTexture, OpenCanvas, StripState, read_override};
 use self::open_button::OpenState;
 
 /// How often the open Log panel looks for new lines. The ring cannot wake the
@@ -150,6 +150,8 @@ pub struct App {
     canvas_autosave: Autosave,
     /// The pipeline generation the canvas requests were made under.
     canvas_generation: u64,
+    /// The strip's folder and file list.
+    canvas_strip: StripState,
 }
 
 impl App {
@@ -211,6 +213,7 @@ impl App {
         let data_root = data_dir::data_root(path);
         let canvas_store = CanvasStore::new(&data_root, Arc::clone(&db));
         let canvas_generation = thumbs.generation();
+        let canvas_strip = StripState::with_picked(read_override(&db));
         let crash_path = startup
             .crash_dir
             .as_deref()
@@ -258,6 +261,7 @@ impl App {
             canvas_budget: TextureBudget::new(CANVAS_BUDGET_BYTES),
             canvas_autosave: Autosave::new(),
             canvas_generation,
+            canvas_strip,
         })
     }
 

@@ -21,6 +21,8 @@ const SETTLE_FRAMES: u8 = 4;
 pub(super) const SETTLE_ID: &str = "prefs_settle_frames";
 
 mod open;
+
+pub(super) use open::ask_folder;
 #[cfg(test)]
 mod open_tests;
 mod purge;

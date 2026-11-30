@@ -282,6 +282,8 @@ pub struct CanvasView {
     strip_rects: Vec<Rect>,
     /// The board area of the last frame, in screen points.
     board_area: Rect,
+    /// The union of every row's frame, refreshed by the last board paint.
+    items_frame: Rect,
     /// The selected document item indices.
     selection: HashSet<usize>,
     /// The selection rectangle being dragged, as scene points.
@@ -337,6 +339,7 @@ impl CanvasView {
             #[cfg(test)]
             strip_rects: Vec::new(),
             board_area: Rect::NOTHING,
+            items_frame: Rect::NOTHING,
             selection: HashSet::new(),
             drag_select: None,
             gesture: None,

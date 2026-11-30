@@ -119,6 +119,49 @@ fn a_space_press_pans_instead_of_placing_text() {
 }
 
 #[test]
+fn an_off_screen_text_row_paints_nothing() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    // One frame settles the visible scene around the test board.
+    draw(&ctx, &mut view, Vec::new());
+    view.set_texts(vec![text_row(
+        0,
+        "CULLME",
+        [100_000.0, 100_000.0],
+        [120.0, 40.0],
+        TextKind::Text(TextSize::M),
+    )]);
+
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    assert!(
+        !painted(&shapes).iter().any(|(text, _)| text == "CULLME"),
+        "a text outside the scene paints nothing"
+    );
+}
+
+#[test]
+fn a_text_row_at_the_visible_edge_still_paints() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    draw(&ctx, &mut view, Vec::new());
+    // Half the text sits beyond the edge.
+    let center = view.scene.max + egui::vec2(10.0, 10.0);
+    view.set_texts(vec![text_row(
+        0,
+        "EDGE",
+        [center.x - 60.0, center.y - 20.0],
+        [120.0, 40.0],
+        TextKind::Text(TextSize::M),
+    )]);
+
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    assert!(
+        painted(&shapes).iter().any(|(text, _)| text == "EDGE"),
+        "a text just inside the edge paints"
+    );
+}
+
+#[test]
 fn a_text_row_paints_its_text() {
     let ctx = crate::test_support::context();
     let mut view = CanvasView::new();

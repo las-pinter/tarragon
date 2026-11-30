@@ -585,6 +585,28 @@ fn a_canvas_switch_publishes_the_new_canvas() {
 }
 
 #[test]
+fn the_gallery_publishes_no_canvas_rows() {
+    use crate::app::preview_tests::Rig;
+    use tarragon_ui::shell::Workspace;
+
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.shell.set_workspace(Workspace::Gallery);
+    rig.app.create_canvas(&rig.ctx);
+    rig.app.sync_canvases(&rig.ctx);
+    assert_eq!(
+        rig.app.canvas_revision, None,
+        "the Gallery frames rebuild no rows"
+    );
+
+    rig.app.shell.set_workspace(Workspace::Canvases);
+    rig.app.sync_canvases(&rig.ctx);
+    assert!(
+        rig.app.canvas_revision.is_some(),
+        "the board's first frame publishes its rows"
+    );
+}
+
+#[test]
 fn a_failed_open_clears_the_item_rows() {
     use crate::app::preview_tests::Rig;
 

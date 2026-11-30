@@ -70,8 +70,12 @@ impl App {
         }
         self.take_canvas_results(ctx);
         self.request_canvas_textures(ctx);
-        self.publish_canvas_images();
-        self.publish_canvas_items();
+        // The Gallery draws no board, and the view's rows persist across the
+        // switch, so only the Canvases workspace rebuilds them.
+        if workspace == Workspace::Canvases {
+            self.publish_canvas_images();
+            self.publish_canvas_items();
+        }
         self.take_file_drops(ctx);
         self.save_canvas_due(ctx);
         if self.canvas_autosave.is_pending() {

@@ -455,6 +455,31 @@ fn the_width_choice_reaches_a_stroke() {
 }
 
 #[test]
+fn an_off_screen_stroke_paints_nothing() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    // One frame settles the visible scene around the test board.
+    draw(&ctx, &mut view, Vec::new());
+    view.set_drawings(vec![stroke_row(
+        0,
+        vec![[100_000.0, 100_000.0], [100_100.0, 100_050.0]],
+    )]);
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    let painted_path = shapes.iter().any(|clipped| {
+        matches!(
+            &clipped.shape,
+            egui::epaint::Shape::Path(path)
+                if path.stroke.color
+                    == egui::epaint::ColorMode::Solid(egui::Color32::WHITE)
+        )
+    });
+    assert!(
+        !painted_path,
+        "a stroke outside the visible scene paints nothing"
+    );
+}
+
+#[test]
 fn a_stroke_row_paints_its_path() {
     let ctx = crate::test_support::context();
     let mut view = CanvasView::new();

@@ -43,6 +43,9 @@ const ZOOM_BAR_WIDTH: f32 = 172.0;
 const ZOOM_LABEL_WIDTH: f32 = 48.0;
 /// The room around the board when Fit runs, in scene points.
 const FIT_PAD: f32 = 48.0;
+/// The room around the visible scene whose items still paint, as a fraction
+/// of the visible size.
+const CULL_MARGIN: f32 = 0.05;
 
 impl CanvasView {
     /// Draw the board, its grid, and the overlays.
@@ -74,7 +77,22 @@ impl CanvasView {
         let mut relink = None;
         let response = scene
             .show(ui, &mut self.scene, |ui| {
-                paint_items(ui, images, texts, drawings, preview, editing, &mut relink);
+                // The scene sets the clip in its own coordinates after this
+                // frame's pan and zoom, so the visible rect is exact, with a
+                // small margin for rounding.
+                let visible = ui.clip_rect().expand2(ui.clip_rect().size() * CULL_MARGIN);
+                paint_items(
+                    ui,
+                    PaintRows {
+                        images,
+                        texts,
+                        drawings,
+                        visible,
+                    },
+                    preview,
+                    editing,
+                    &mut relink,
+                );
                 if let Some((tool, drag, ink, width)) = drag {
                     super::draw::paint_drag(ui, tool, drag, ink, width);
                 }
@@ -275,18 +293,31 @@ pub(super) fn content_bounds() -> Rect {
     Rect::from_center_size(Pos2::ZERO, BOARD_SIZE)
 }
 
+/// The rows one paint pass walks and the scene it culls against.
+#[derive(Clone, Copy)]
+struct PaintRows<'a> {
+    images: &'a [CanvasImageRow],
+    texts: &'a [super::CanvasTextRow],
+    drawings: &'a [super::CanvasDrawingRow],
+    visible: Rect,
+}
+
 /// Paint the images, text items, and drawings in document order, so the item
 /// order decides which of them covers which. The three row lists arrive
 /// sorted by the item index, which the merge relies on.
 fn paint_items(
     ui: &mut Ui,
-    images: &[CanvasImageRow],
-    texts: &[super::CanvasTextRow],
-    drawings: &[super::CanvasDrawingRow],
+    rows: PaintRows<'_>,
     preview: &HashMap<usize, ItemTransform>,
     editing: Option<usize>,
     relink: &mut Option<usize>,
 ) {
+    let PaintRows {
+        images,
+        texts,
+        drawings,
+        visible,
+    } = rows;
     let (mut image, mut text, mut drawing) = (0, 0, 0);
     loop {
         let pick = [
@@ -302,19 +333,40 @@ fn paint_items(
         };
         match kind {
             0 => {
-                paint_image(ui, &images[image], preview, relink);
+                let row = &images[image];
+                let frame = preview
+                    .get(&row.item)
+                    .map_or(row.rect, |transform| ItemTransform::frame(transform).0);
+                if reaches(frame, visible) {
+                    paint_image(ui, row, preview, relink);
+                }
                 image += 1;
             }
             1 => {
-                super::text::paint_text(ui, &texts[text], editing);
+                if reaches(texts[text].rect, visible) {
+                    super::text::paint_text(ui, &texts[text], editing);
+                }
                 text += 1;
             }
             _ => {
-                super::draw::paint_drawing(ui, &drawings[drawing]);
+                if reaches(drawings[drawing].frame(), visible) {
+                    super::draw::paint_drawing(ui, &drawings[drawing]);
+                }
                 drawing += 1;
             }
         }
     }
+}
+
+/// Whether a turned frame can reach the visible scene. The frame's bounding
+/// circle is the cheap test: the turned box never leaves it.
+fn reaches(frame: Rect, visible: Rect) -> bool {
+    if frame.width() < 0.0 || frame.height() < 0.0 {
+        return false;
+    }
+    frame
+        .expand(frame.size().length() / 2.0)
+        .intersects(visible)
 }
 
 /// Paint one image row, or its placeholder. An item whose source is gone

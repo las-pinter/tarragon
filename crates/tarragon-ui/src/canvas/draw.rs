@@ -1,7 +1,7 @@
 //! The drawing tools: the pen, the arrow, the line, the rectangle, and the
 //! eraser.
 
-use egui::{Color32, Rect, Ui};
+use egui::{Color32, Rect, Ui, pos2, vec2};
 use tarragon_canvas::ItemKind;
 
 use super::{CanvasEvent, CanvasView, Tool};
@@ -19,6 +19,36 @@ pub struct CanvasDrawingRow {
     pub item: usize,
     /// The drawing.
     pub kind: DrawingKind,
+}
+
+impl CanvasDrawingRow {
+    /// The axis-aligned box the drawing's paint can reach, padded by its
+    /// width; empty for a stroke with no points.
+    pub(in crate::canvas) fn frame(&self) -> Rect {
+        let (rect, width) = match &self.kind {
+            DrawingKind::Stroke { points, width, .. } => {
+                if points.is_empty() {
+                    return Rect::NOTHING;
+                }
+                let (min, size) = points_bounds(points);
+                (
+                    Rect::from_min_size(pos2(min[0], min[1]), vec2(size[0], size[1])),
+                    *width,
+                )
+            }
+            DrawingKind::Arrow {
+                from, to, width, ..
+            }
+            | DrawingKind::Line {
+                from, to, width, ..
+            } => (
+                Rect::from_two_pos(pos2(from[0], from[1]), pos2(to[0], to[1])),
+                *width,
+            ),
+            DrawingKind::Rect { rect, width, .. } => (*rect, *width),
+        };
+        rect.expand(width / 2.0)
+    }
 }
 
 /// The drawing kinds the board paints.

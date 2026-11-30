@@ -153,6 +153,53 @@ fn a_rotated_image_row_paints_a_mesh_with_the_crop_uvs() {
 }
 
 #[test]
+fn an_off_screen_image_row_paints_nothing() {
+    let ctx = crate::test_support::context();
+    let texture = ctx.load_texture(
+        "art",
+        egui::ColorImage::filled([4, 4], egui::Color32::WHITE),
+        egui::TextureOptions::NEAREST,
+    );
+    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    let mut view = CanvasView::new();
+    // One frame settles the visible scene around the test board.
+    draw(&ctx, &mut view, Vec::new());
+    let mut row = image_row(0.0, uv, texture);
+    row.rect = Rect::from_min_size(egui::pos2(100_000.0, 100_000.0), vec2(100.0, 80.0));
+    view.set_images(vec![row]);
+
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    assert!(
+        image_uvs(&shapes).is_empty(),
+        "an image outside the scene paints nothing"
+    );
+}
+
+#[test]
+fn an_image_row_at_the_visible_edge_still_paints() {
+    let ctx = crate::test_support::context();
+    let texture = ctx.load_texture(
+        "art",
+        egui::ColorImage::filled([4, 4], egui::Color32::WHITE),
+        egui::TextureOptions::NEAREST,
+    );
+    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    let mut view = CanvasView::new();
+    draw(&ctx, &mut view, Vec::new());
+    // Half the image sits beyond the edge.
+    let center = view.scene.max + vec2(10.0, 10.0);
+    let mut row = image_row(0.0, uv, texture);
+    row.rect = Rect::from_center_size(center, vec2(100.0, 80.0));
+    view.set_images(vec![row]);
+
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    assert!(
+        !image_uvs(&shapes).is_empty(),
+        "an image just inside the edge paints"
+    );
+}
+
+#[test]
 fn a_missing_image_shows_its_placeholder() {
     let ctx = crate::test_support::context();
     let mut view = CanvasView::new();

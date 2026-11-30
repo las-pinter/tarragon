@@ -26,6 +26,7 @@ pub(super) mod board;
 pub(super) mod crop;
 pub(super) mod draw;
 pub(super) mod gesture;
+pub(super) mod overlays;
 pub(super) mod selection;
 pub(super) mod strip;
 pub(super) mod text;

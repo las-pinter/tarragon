@@ -365,6 +365,85 @@ fn ctrl_one_shows_one_to_one_and_ctrl_zero_fits_the_board() {
 }
 
 #[test]
+fn fit_frames_the_items_away_from_the_origin() {
+    use crate::canvas::selection::corners_of;
+
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    draw(&ctx, &mut view, Vec::new());
+    let far = Rect::from_min_size(Pos2::new(5000.0, 4000.0), vec2(200.0, 120.0));
+    let rotation = std::f32::consts::FRAC_PI_4;
+    view.set_images(vec![CanvasImageRow {
+        item: 0,
+        path: PathBuf::from("/refs/far.png"),
+        rect: far,
+        rotation,
+        uv: Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+        missing: false,
+        failed: false,
+        locked: false,
+        texture: None,
+    }]);
+
+    view.fit(view.board_area);
+    let scene = view.visible_scene();
+    for [x, y] in corners_of(far, rotation) {
+        assert!(
+            scene.contains(Pos2::new(x, y)),
+            "the fit frames the turned corner ({x}, {y}): {scene:?}"
+        );
+    }
+}
+
+#[test]
+fn the_minimap_marker_fits_after_a_small_canvas_fits() {
+    use crate::canvas::overlays::MINIMAP_SIZE;
+
+    fn marker(shape: &egui::epaint::Shape, out: &mut Option<Rect>) {
+        match shape {
+            egui::epaint::Shape::Rect(rect) if rect.stroke.color == crate::tokens::CORAL_BRIGHT => {
+                *out = Some(rect.rect);
+            }
+            egui::epaint::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    marker(shape, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let ctx = crate::test_support::context();
+    // No fade-in, so the marker paints its ink exactly.
+    ctx.all_styles_mut(|style| style.animation_time = 0.0);
+    let mut view = CanvasView::new();
+    draw(&ctx, &mut view, Vec::new());
+    view.set_images(vec![CanvasImageRow {
+        item: 0,
+        path: PathBuf::from("/refs/small.png"),
+        rect: Rect::from_min_size(Pos2::new(0.0, 0.0), vec2(100.0, 80.0)),
+        rotation: 0.0,
+        uv: Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+        missing: false,
+        failed: false,
+        locked: false,
+        texture: None,
+    }]);
+    view.fit(view.board_area);
+
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    let mut found = None;
+    for clipped in &shapes {
+        marker(&clipped.shape, &mut found);
+    }
+    let marker = found.expect("the minimap paints its marker");
+    assert!(
+        marker.width() <= MINIMAP_SIZE.x + 1.0 && marker.height() <= MINIMAP_SIZE.y + 1.0,
+        "the marker stays inside the minimap: {marker:?}"
+    );
+}
+
+#[test]
 fn the_zoom_stays_inside_the_range() {
     let area = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0));
     let mut view = CanvasView::new();

@@ -384,6 +384,8 @@ fn fit_frames_the_items_away_from_the_origin() {
         locked: false,
         texture: None,
     }]);
+    // The paint pass gathers the item bounds that Fit reads.
+    draw(&ctx, &mut view, Vec::new());
 
     view.fit(view.board_area);
     let scene = view.visible_scene();
@@ -429,6 +431,8 @@ fn the_minimap_marker_fits_after_a_small_canvas_fits() {
         locked: false,
         texture: None,
     }]);
+    // The paint pass gathers the item bounds that Fit reads.
+    draw(&ctx, &mut view, Vec::new());
     view.fit(view.board_area);
 
     let shapes = draw(&ctx, &mut view, Vec::new());

@@ -316,22 +316,25 @@ fn workspace_switch(ui: &mut Ui, current: Workspace) -> Option<Workspace> {
                 // the switch sits on the bar's own fill.
                 for workspace in [Workspace::Gallery, Workspace::Canvases] {
                     let selected = workspace == current;
-                    let color = if selected {
-                        tokens::TEXT_PRIMARY
-                    } else {
-                        tokens::TEXT_TERTIARY
-                    };
-                    let mut galley = ui.painter().layout_no_wrap(
+                    // The placeholder colour lets one galley paint in the
+                    // state's ink through the painter's fallback.
+                    let galley = ui.painter().layout_no_wrap(
                         workspace.label().to_owned(),
                         FontId::proportional(tokens::SIZE_BODY),
-                        color,
+                        Color32::PLACEHOLDER,
                     );
                     let pad = ui.spacing().button_padding.x;
-                    let (rect, response) = ui.allocate_exact_size(
+                    let (rect, _) = ui.allocate_exact_size(
                         vec2(galley.size().x + 2.0 * pad, 26.0),
-                        Sense::click(),
+                        Sense::hover(),
                     );
-                    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+                    let response = ui
+                        .interact(
+                            rect,
+                            Id::new(("workspace-tab", workspace.label())),
+                            Sense::click(),
+                        )
+                        .on_hover_cursor(CursorIcon::PointingHand);
                     response.widget_info(|| {
                         egui::WidgetInfo::selected(
                             egui::WidgetType::Button,
@@ -340,24 +343,30 @@ fn workspace_switch(ui: &mut Ui, current: Workspace) -> Option<Workspace> {
                             workspace.label(),
                         )
                     });
-                    let hovered = response.hovered() && !selected;
+                    let focused = response.has_focus();
+                    let lit = selected || response.hovered() || focused;
                     let fill = if selected {
                         tokens::SURFACE_HIGHLIGHT
-                    } else if hovered {
+                    } else if lit {
                         tokens::SURFACE_HOVER
                     } else {
                         Color32::TRANSPARENT
                     };
-                    let paint_color = if hovered { tokens::TEXT_PRIMARY } else { color };
-                    if hovered {
-                        galley = ui.painter().layout_no_wrap(
-                            workspace.label().to_owned(),
-                            FontId::proportional(tokens::SIZE_BODY),
-                            paint_color,
-                        );
-                    }
+                    let paint_color = if lit {
+                        tokens::TEXT_PRIMARY
+                    } else {
+                        tokens::TEXT_TERTIARY
+                    };
                     ui.painter()
                         .rect_filled(rect, CornerRadius::same(tokens::RADIUS_M), fill);
+                    if focused {
+                        ui.painter().rect_stroke(
+                            rect,
+                            CornerRadius::same(tokens::RADIUS_M),
+                            egui::Stroke::new(tokens::FOCUS_RING_WIDTH, tokens::CORAL_STRONG),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                     ui.painter()
                         .galley(rect.center() - galley.size() / 2.0, galley, paint_color);
                     if response.clicked() {

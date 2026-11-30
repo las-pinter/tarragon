@@ -60,13 +60,14 @@ impl CanvasView {
             .as_ref()
             .map(|drag| (self.tool, drag, self.ink, self.stroke_width));
         let mut relink = None;
+        let mut content = Rect::NOTHING;
         let response = scene
             .show(ui, &mut self.scene, |ui| {
                 // The scene sets the clip in its own coordinates after this
                 // frame's pan and zoom, so the visible rect is exact, with a
                 // small margin for rounding.
                 let visible = ui.clip_rect().expand2(ui.clip_rect().size() * CULL_MARGIN);
-                paint_items(
+                content = paint_items(
                     ui,
                     PaintRows {
                         images,
@@ -83,6 +84,7 @@ impl CanvasView {
                 }
             })
             .response;
+        self.items_frame = content;
         if let Some(item) = relink {
             self.events.push(super::CanvasEvent::Relink(item));
         }
@@ -176,21 +178,12 @@ pub(super) fn content_bounds() -> Rect {
 }
 
 impl CanvasView {
-    /// The bounds every item occupies, turned boxes included; the empty board
-    /// when the canvas holds nothing yet.
+    /// The bounds every item occupies, turned boxes included, as the last
+    /// board paint gathered them; the empty board when the canvas holds
+    /// nothing yet or no board has painted.
     pub(super) fn items_bounds(&self) -> Rect {
-        let mut bounds = Rect::NOTHING;
-        for row in &self.images {
-            bounds = bounds.union(turned_bounds(row.rect, row.rotation));
-        }
-        for row in &self.texts {
-            bounds = bounds.union(row.rect);
-        }
-        for row in &self.drawings {
-            bounds = bounds.union(row.frame());
-        }
-        if bounds.is_positive() {
-            bounds
+        if self.items_frame.is_positive() {
+            self.items_frame
         } else {
             content_bounds()
         }
@@ -221,7 +214,7 @@ fn paint_items(
     preview: &HashMap<usize, ItemTransform>,
     editing: Option<usize>,
     relink: &mut Option<usize>,
-) {
+) -> Rect {
     let PaintRows {
         images,
         texts,
@@ -229,6 +222,7 @@ fn paint_items(
         visible,
     } = rows;
     let (mut image, mut text, mut drawing) = (0, 0, 0);
+    let mut content = Rect::NOTHING;
     loop {
         let pick = [
             images.get(image).map(|row| (row.item, 0_u8)),
@@ -244,6 +238,7 @@ fn paint_items(
         match kind {
             0 => {
                 let row = &images[image];
+                content = content.union(turned_bounds(row.rect, row.rotation));
                 let frame = preview
                     .get(&row.item)
                     .map_or(row.rect, |transform| ItemTransform::frame(transform).0);
@@ -253,19 +248,23 @@ fn paint_items(
                 image += 1;
             }
             1 => {
+                content = content.union(texts[text].rect);
                 if reaches(texts[text].rect, visible) {
                     super::text::paint_text(ui, &texts[text], editing);
                 }
                 text += 1;
             }
             _ => {
-                if reaches(drawings[drawing].frame(), visible) {
+                let frame = drawings[drawing].frame();
+                content = content.union(frame);
+                if reaches(frame, visible) {
                     super::draw::paint_drawing(ui, &drawings[drawing]);
                 }
                 drawing += 1;
             }
         }
     }
+    content
 }
 
 /// Whether a turned frame can reach the visible scene. The frame's bounding

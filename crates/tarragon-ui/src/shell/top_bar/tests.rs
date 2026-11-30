@@ -340,22 +340,6 @@ fn text_rect(output: &egui::FullOutput, label: &str) -> egui::Rect {
     text_look(output, label).map_or_else(|| panic!("{label} is not painted"), |(_, rect)| rect)
 }
 
-/// The colour baked into the `label` galley, from the last frame.
-fn text_ink(output: &egui::FullOutput, label: &str) -> Option<egui::Color32> {
-    output
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::epaint::Shape::Text(shape) if shape.galley.job.text == label => shape
-                .galley
-                .job
-                .sections
-                .first()
-                .map(|section| section.format.color),
-            _ => None,
-        })
-}
-
 /// Whether a filled rect of `fill` sits under `rect`.
 fn lifted(output: &egui::FullOutput, fill: egui::Color32, rect: egui::Rect) -> bool {
     output.shapes.iter().any(|clipped| match &clipped.shape {
@@ -384,7 +368,7 @@ fn the_workspace_tabs_light_up_under_the_pointer() {
         look = Some((
             lifted(&output, tokens::SURFACE_HOVER, canvases),
             lifted(&output, tokens::SURFACE_HIGHLIGHT, gallery),
-            text_ink(&output, "Canvases") == Some(tokens::TEXT_PRIMARY),
+            text_look(&output, "Canvases").is_some_and(|(color, _)| color == tokens::TEXT_PRIMARY),
         ));
         output.drop_without_applying_deltas();
     }
@@ -393,6 +377,26 @@ fn the_workspace_tabs_light_up_under_the_pointer() {
         Some((true, true, true)),
         "the hovered tab lifts its surface and label, and the selected tab keeps its fill"
     );
+}
+
+#[test]
+fn a_focused_workspace_tab_shows_a_ring() {
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    draw(&ctx, &mut shell);
+    ctx.memory_mut(|memory| memory.request_focus(Id::new(("workspace-tab", "Canvases"))));
+
+    let mut ringed = false;
+    for _ in 0..3 {
+        let output = ctx.run_ui(input(), |ui| shell.show(ui));
+        ringed = output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::epaint::Shape::Rect(rect) => rect.stroke.color == tokens::CORAL_STRONG,
+            _ => false,
+        });
+        output.drop_without_applying_deltas();
+    }
+    assert!(ringed, "the focused tab shows its ring");
 }
 
 #[test]

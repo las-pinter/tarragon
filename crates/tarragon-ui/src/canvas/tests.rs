@@ -773,3 +773,4 @@ fn transform_event(events: &[CanvasEvent]) -> Option<Vec<ItemTransform>> {
 mod actions;
 mod crop;
 mod selection;
+mod text;

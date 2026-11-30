@@ -61,6 +61,8 @@ impl CanvasView {
     /// index, and a mutation can renumber the items, so the mode leaves first.
     fn push_change(&mut self, event: CanvasEvent) {
         self.leave_crop();
+        // The editor names an item by index, which a mutation can renumber.
+        self.editor = None;
         self.events.push(event);
     }
 
@@ -150,6 +152,11 @@ impl CanvasView {
                         });
                     });
             });
+        if chosen.is_some() {
+            // A toolbar action changes the document; the editor's text goes
+            // first so it is not silently dropped.
+            self.commit_open_editor(ui.ctx());
+        }
         if let Some(Toolbar::Crop) = chosen
             && let Some(item) = crop_item
         {

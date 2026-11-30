@@ -22,6 +22,7 @@ use crate::sidebar;
 
 mod actions;
 mod strip;
+mod texts;
 mod textures;
 
 pub(super) use self::strip::{StripState, read_override};
@@ -69,6 +70,7 @@ impl App {
         self.take_canvas_results(ctx);
         self.request_canvas_textures(ctx);
         self.publish_canvas_images();
+        self.publish_canvas_texts();
         self.take_file_drops(ctx);
         self.save_canvas_due(ctx);
         if self.canvas_autosave.is_pending() {
@@ -81,10 +83,17 @@ impl App {
     fn apply_canvas_events(&mut self, ctx: &Context) -> bool {
         let events = self.shell.take_canvas_events();
         let had = !events.is_empty();
-        for event in events {
+        // A canvas switch runs after the frame's other events, so an edit made
+        // in that frame lands on the canvas it was made on.
+        let (switches, others): (Vec<_>, Vec<_>) = events
+            .into_iter()
+            .partition(|event| matches!(event, CanvasEvent::New | CanvasEvent::Open(_)));
+        for event in others.into_iter().chain(switches) {
             match event {
-                CanvasEvent::New => self.create_canvas(),
-                CanvasEvent::Open(path) => self.open_canvas(&path),
+                CanvasEvent::New => self.create_canvas(ctx),
+                CanvasEvent::Open(path) => {
+                    self.open_canvas(ctx, &path);
+                }
                 CanvasEvent::PickStripFolder => {
                     let start = self.canvas_strip.shown.clone();
                     ask_dialog(ctx, Purpose::CanvasStrip, start);
@@ -100,6 +109,14 @@ impl App {
                 CanvasEvent::SelectRect(items) => self.set_selection_rect(items),
                 CanvasEvent::TransformItems(items) => self.apply_transform_items(items),
                 CanvasEvent::Crop { item, crop } => self.apply_crop(item, crop),
+                CanvasEvent::SetText {
+                    item,
+                    at,
+                    size,
+                    kind,
+                    ink,
+                    text,
+                } => self.apply_text(item, at, size, kind, ink, text),
                 CanvasEvent::Action(action) => self.apply_selection_action(action),
                 CanvasEvent::Undo => self.undo_canvas(),
                 CanvasEvent::Redo => self.redo_canvas(),
@@ -314,22 +331,31 @@ impl App {
     }
 
     /// Create an empty canvas under a free name and open it.
-    fn create_canvas(&mut self) {
+    fn create_canvas(&mut self, ctx: &Context) {
+        if !self.flush_canvas_save(ctx) {
+            return;
+        }
         let name = next_canvas_name(self.canvas_store.root());
         match self.canvas_store.create(&name) {
             Ok(path) => {
                 self.refresh_canvas_rows();
-                self.open_canvas(&path);
+                self.open_canvas(ctx, &path);
             }
             Err(error) => tracing::warn!("cannot create a canvas: {error}"),
         }
     }
 
-    /// Load the canvas at `path` and keep its document open.
+    /// Load the canvas at `path` and keep its document open; true when the
+    /// target is open.
     ///
     /// A canvas that cannot be read leaves no selection and no save mark, so
-    /// the mark never describes a canvas that is not open.
-    fn open_canvas(&mut self, path: &Path) {
+    /// the mark never describes a canvas that is not open. A pending debounced
+    /// edit of the open canvas is written first; when that write fails, the
+    /// open canvas stays so the edit is not lost.
+    fn open_canvas(&mut self, ctx: &Context, path: &Path) -> bool {
+        if !self.flush_canvas_save(ctx) {
+            return false;
+        }
         match self.canvas_store.load(path) {
             Ok(document) => {
                 self.reset_canvas_textures();
@@ -349,6 +375,7 @@ impl App {
                 canvas.set_selection(&[]);
                 canvas.reset_gesture();
                 self.refresh_canvas_rows();
+                true
             }
             Err(error) => {
                 tracing::warn!("cannot open the canvas {}: {error}", path.display());
@@ -362,6 +389,7 @@ impl App {
                 canvas.set_save_state(SaveState::None);
                 canvas.set_selection(&[]);
                 canvas.reset_gesture();
+                false
             }
         }
     }
@@ -425,6 +453,19 @@ impl App {
         }
     }
 
+    /// Write a pending debounced edit before the open document is replaced;
+    /// true when nothing waits or the write succeeded. A failed write shows
+    /// the reason and keeps the open canvas.
+    fn flush_canvas_save(&mut self, ctx: &Context) -> bool {
+        if !self.canvas_autosave.is_pending() || self.save_open_canvas(ctx) {
+            return true;
+        }
+        self.shell
+            .canvas_mut()
+            .set_notice(Some("Cannot save the open canvas".to_owned()));
+        false
+    }
+
     /// Save the open canvas once the debounce has passed.
     fn save_canvas_due(&mut self, ctx: &Context) {
         if !self.canvas_autosave.take_due(Instant::now()) {
@@ -433,32 +474,39 @@ impl App {
         self.save_open_canvas(ctx);
     }
 
-    /// Write the open canvas now and set the save mark to match.
-    fn save_open_canvas(&mut self, ctx: &Context) {
+    /// Write the open canvas now and set the save mark to match; true when
+    /// the file matches the open document.
+    fn save_open_canvas(&mut self, ctx: &Context) -> bool {
         let Some(open) = &self.canvas else {
-            return;
+            return true;
         };
-        match self.canvas_store.save(&open.document, &open.path) {
+        let saved = match self.canvas_store.save(&open.document, &open.path) {
             Ok(()) => {
                 // The file now matches the document, so a debounced save that
                 // was already armed would only write the same bytes again.
                 self.canvas_autosave = Autosave::new();
                 self.shell.canvas_mut().set_save_state(SaveState::Saved);
                 self.refresh_canvas_missing();
+                true
             }
             Err(error) => {
                 tracing::warn!("cannot save the canvas {}: {error}", open.path.display());
                 self.mark_canvas_edit();
+                false
             }
-        }
+        };
         ctx.request_repaint();
+        saved
     }
 
     /// Add the Gallery's selection to a canvas: open it, append the images
     /// under its content, save at once, and switch to the canvas.
     pub(super) fn add_to_canvas(&mut self, ctx: &Context, canvas: &Path, paths: Vec<PathBuf>) {
-        self.open_canvas(canvas);
-        if self.canvas.is_none() {
+        // An editor left open in the Canvases workspace commits to the canvas
+        // it was typed on before another one replaces it.
+        self.shell.canvas_mut().commit_open_editor(ctx);
+        self.apply_canvas_events(ctx);
+        if !self.open_canvas(ctx, canvas) {
             self.notify(ctx, "Cannot open the canvas".to_owned());
             return;
         }
@@ -495,488 +543,4 @@ fn differs(a: f32, b: f32) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    use super::next_canvas_name;
-
-    /// A temporary folder that removes itself on drop.
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new() -> Self {
-            static NEXT: AtomicU64 = AtomicU64::new(0);
-            let dir = std::env::temp_dir().join(format!(
-                "trg-canvas-names-{}-{}",
-                tarragon_core::testing::run_tag(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::create_dir_all(&dir).expect("create the temp dir");
-            Self(dir)
-        }
-
-        fn take(&self, name: &str) {
-            std::fs::write(self.0.join(name), b"{}").expect("write the canvas");
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    #[test]
-    fn a_relinked_item_takes_the_picked_file() {
-        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
-        use tarragon_ui::canvas::SaveState;
-
-        use crate::app::preview_tests::Rig;
-
-        let mut rig = Rig::new(&[], &[], 1);
-        let picked = rig.dir.0.join("found.png");
-        std::fs::write(&picked, b"x").expect("write the file");
-        rig.app.create_canvas();
-        {
-            let open = rig.app.canvas.as_mut().expect("the canvas opens");
-            open.document.edit(|canvas| {
-                canvas.items.push(Item {
-                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
-                    locked: false,
-                    kind: ItemKind::Image {
-                        source: ImageSource::Path {
-                            path: "/refs/gone.png".to_owned(),
-                        },
-                    },
-                });
-            });
-        }
-        rig.app.canvas_relink = Some((0, "/refs/gone.png".to_owned()));
-
-        rig.app.relink_canvas_item(&rig.ctx, &picked);
-
-        let items = &rig
-            .app
-            .canvas
-            .as_ref()
-            .expect("the canvas stays open")
-            .document
-            .canvas()
-            .items;
-        let ItemKind::Image {
-            source: ImageSource::Path { path },
-        } = &items[0].kind
-        else {
-            panic!("the item is an image");
-        };
-        assert_eq!(path, &picked.to_string_lossy());
-        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
-        assert_eq!(rig.app.shell.canvas().notice(), None, "no stale notice");
-
-        // The autosave writes the new path.
-        let canvas = rig
-            .app
-            .canvas
-            .as_ref()
-            .expect("the canvas stays open")
-            .path
-            .clone();
-        rig.app.save_open_canvas(&rig.ctx);
-        let saved = rig
-            .app
-            .canvas_store
-            .load(&canvas)
-            .expect("the canvas saved");
-        let ItemKind::Image {
-            source: ImageSource::Path { path },
-        } = &saved.canvas().items[0].kind
-        else {
-            panic!("the item is an image");
-        };
-        assert_eq!(path, &picked.to_string_lossy());
-    }
-
-    #[test]
-    fn a_relink_to_a_file_that_cannot_be_shown_changes_nothing() {
-        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
-
-        use crate::app::preview_tests::Rig;
-
-        let mut rig = Rig::new(&[], &[], 1);
-        let notes = rig.dir.0.join("notes.txt");
-        std::fs::write(&notes, b"text").expect("write the file");
-        rig.app.create_canvas();
-        {
-            let open = rig.app.canvas.as_mut().expect("the canvas opens");
-            open.document.edit(|canvas| {
-                canvas.items.push(Item {
-                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
-                    locked: false,
-                    kind: ItemKind::Image {
-                        source: ImageSource::Path {
-                            path: "/refs/gone.png".to_owned(),
-                        },
-                    },
-                });
-            });
-        }
-        rig.app.canvas_relink = Some((0, "/refs/gone.png".to_owned()));
-
-        rig.app.relink_canvas_item(&rig.ctx, &notes);
-
-        let items = &rig
-            .app
-            .canvas
-            .as_ref()
-            .expect("the canvas stays open")
-            .document
-            .canvas()
-            .items;
-        let ItemKind::Image {
-            source: ImageSource::Path { path },
-        } = &items[0].kind
-        else {
-            panic!("the item is an image");
-        };
-        assert_eq!(path, "/refs/gone.png", "the item keeps its old path");
-        assert_eq!(rig.app.canvas_relink, None, "the relink ends");
-        assert_eq!(
-            rig.app.shell.canvas().notice(),
-            Some("That file cannot be shown"),
-            "the failure shows in the Canvases workspace"
-        );
-    }
-
-    #[test]
-    fn a_relink_answer_for_another_image_is_dropped() {
-        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
-
-        use crate::app::preview_tests::Rig;
-
-        let mut rig = Rig::new(&[], &[], 1);
-        let picked = rig.dir.0.join("found.png");
-        std::fs::write(&picked, b"x").expect("write the file");
-        rig.app.create_canvas();
-        {
-            let open = rig.app.canvas.as_mut().expect("the canvas opens");
-            open.document.edit(|canvas| {
-                canvas.items.push(Item {
-                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
-                    locked: false,
-                    kind: ItemKind::Image {
-                        source: ImageSource::Path {
-                            path: "/refs/gone.png".to_owned(),
-                        },
-                    },
-                });
-            });
-        }
-        // The dialog was opened for another image in that slot.
-        rig.app.canvas_relink = Some((0, "/refs/other.png".to_owned()));
-
-        rig.app.relink_canvas_item(&rig.ctx, &picked);
-
-        let items = &rig
-            .app
-            .canvas
-            .as_ref()
-            .expect("the canvas stays open")
-            .document
-            .canvas()
-            .items;
-        let ItemKind::Image {
-            source: ImageSource::Path { path },
-        } = &items[0].kind
-        else {
-            panic!("the item is an image");
-        };
-        assert_eq!(path, "/refs/gone.png", "the stale answer changes nothing");
-    }
-
-    #[test]
-    fn a_relink_to_the_same_path_clears_the_missing_mark() {
-        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
-
-        use crate::app::preview_tests::Rig;
-
-        let mut rig = Rig::new(&[], &[], 1);
-        let picked = rig.dir.0.join("back.png");
-        std::fs::write(&picked, b"x").expect("write the file");
-        rig.app.create_canvas();
-        {
-            let open = rig.app.canvas.as_mut().expect("the canvas opens");
-            open.document.edit(|canvas| {
-                canvas.items.push(Item {
-                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
-                    locked: false,
-                    kind: ItemKind::Image {
-                        source: ImageSource::Path {
-                            path: picked.to_string_lossy().into_owned(),
-                        },
-                    },
-                });
-            });
-        }
-        rig.app.canvas_missing.insert(picked.clone());
-        rig.app.canvas_relink = Some((0, picked.to_string_lossy().into_owned()));
-
-        rig.app.relink_canvas_item(&rig.ctx, &picked);
-
-        assert!(
-            !rig.app.canvas_missing.contains(&picked),
-            "the file is back, so the missing mark goes"
-        );
-    }
-
-    #[test]
-    fn a_change_is_written_once_the_autosave_debounce_passes() {
-        use std::time::{Duration, Instant};
-
-        use tarragon_canvas::{ImageSource, ItemKind};
-        use tarragon_ui::canvas::SaveState;
-
-        use crate::app::preview_tests::Rig;
-        use crate::canvas::autosave::AUTOSAVE_DELAY;
-
-        let mut rig = Rig::new(&[], &[], 1);
-        let source = rig.dir.0.join("dropped.png");
-        image::RgbaImage::from_pixel(4, 4, image::Rgba([40, 160, 90, 255]))
-            .save(&source)
-            .expect("write the image");
-        rig.app.create_canvas();
-        let canvas = rig
-            .app
-            .canvas
-            .as_ref()
-            .expect("the canvas opens")
-            .path
-            .clone();
-
-        assert!(
-            rig.app.drop_images([0.0, 0.0], vec![source.clone()]),
-            "the drop adds an image"
-        );
-        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
-        assert!(
-            rig.app.canvas_autosave.is_pending(),
-            "an edit waits to save"
-        );
-
-        // Before the debounce passes, nothing is written.
-        rig.app.save_canvas_due(&rig.ctx);
-        assert_eq!(
-            rig.app
-                .canvas_store
-                .load(&canvas)
-                .expect("load")
-                .canvas()
-                .items
-                .len(),
-            0,
-            "the pending save does not run early"
-        );
-        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
-
-        // Mark the due time in the past, so the next pass runs the save now.
-        let past = Instant::now()
-            .checked_sub(AUTOSAVE_DELAY + Duration::from_millis(1))
-            .expect("the clock is old enough");
-        rig.app.canvas_autosave.mark(past);
-        rig.app.save_canvas_due(&rig.ctx);
-
-        assert!(!rig.app.canvas_autosave.is_pending(), "the save ran");
-        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Saved);
-        let saved = rig.app.canvas_store.load(&canvas).expect("load");
-        let ItemKind::Image {
-            source: ImageSource::Path { path },
-        } = &saved.canvas().items[0].kind
-        else {
-            panic!("the saved item is an image");
-        };
-        assert_eq!(path, &source.to_string_lossy());
-    }
-
-    #[test]
-    fn a_click_replaces_and_a_shift_click_toggles_the_canvas_selection() {
-        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
-
-        use crate::app::preview_tests::Rig;
-
-        let mut rig = Rig::new(&[], &[], 1);
-        rig.app.create_canvas();
-        {
-            let open = rig.app.canvas.as_mut().expect("the canvas opens");
-            open.document.edit(|canvas| {
-                for x in [0.0_f32, 200.0] {
-                    canvas.items.push(Item {
-                        transform: Transform::new([x, 0.0], [100.0, 80.0]),
-                        locked: false,
-                        kind: ItemKind::Image {
-                            source: ImageSource::Path {
-                                path: "/refs/a.png".to_owned(),
-                            },
-                        },
-                    });
-                }
-            });
-        }
-
-        rig.app.select_item(0, false);
-        assert_eq!(rig.app.canvas_selection, vec![0]);
-        rig.app.select_item(1, true);
-        assert_eq!(rig.app.canvas_selection, vec![0, 1]);
-        rig.app.select_item(0, true);
-        assert_eq!(rig.app.canvas_selection, vec![1]);
-        rig.app.select_item(9, false);
-        assert_eq!(
-            rig.app.canvas_selection,
-            vec![1],
-            "an index past the end is ignored"
-        );
-    }
-
-    #[test]
-    fn a_selection_rectangle_keeps_valid_sorted_unique_items() {
-        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
-
-        use crate::app::preview_tests::Rig;
-
-        let mut rig = Rig::new(&[], &[], 1);
-        rig.app.create_canvas();
-        {
-            let open = rig.app.canvas.as_mut().expect("the canvas opens");
-            open.document.edit(|canvas| {
-                for x in [0.0_f32, 200.0] {
-                    canvas.items.push(Item {
-                        transform: Transform::new([x, 0.0], [100.0, 80.0]),
-                        locked: false,
-                        kind: ItemKind::Image {
-                            source: ImageSource::Path {
-                                path: "/refs/a.png".to_owned(),
-                            },
-                        },
-                    });
-                }
-            });
-        }
-
-        rig.app.set_selection_rect(vec![1, 7, 1, 0]);
-        assert_eq!(rig.app.canvas_selection, vec![0, 1]);
-    }
-
-    #[test]
-    fn opening_a_canvas_clears_the_selection() {
-        use crate::app::preview_tests::Rig;
-
-        let mut rig = Rig::new(&[], &[], 1);
-        rig.app.create_canvas();
-        let path = rig
-            .app
-            .canvas
-            .as_ref()
-            .expect("the canvas opens")
-            .path
-            .clone();
-        rig.app.canvas_selection = vec![0];
-        rig.app.open_canvas(&path);
-        assert!(
-            rig.app.canvas_selection.is_empty(),
-            "a reopened canvas starts unselected"
-        );
-    }
-
-    #[test]
-    fn a_transform_gesture_is_one_undo_step() {
-        use crate::app::preview_tests::Rig;
-        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
-        use tarragon_ui::canvas::{ItemTransform, SaveState};
-
-        let mut rig = Rig::new(&[], &[], 1);
-        rig.app.create_canvas();
-        {
-            let open = rig.app.canvas.as_mut().expect("the canvas opens");
-            open.document.edit(|canvas| {
-                canvas.items.push(Item {
-                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
-                    locked: false,
-                    kind: ItemKind::Image {
-                        source: ImageSource::Path {
-                            path: "/refs/a.png".to_owned(),
-                        },
-                    },
-                });
-            });
-        }
-
-        rig.app.apply_transform_items(vec![ItemTransform {
-            item: 0,
-            pos: [40.0, 30.0],
-            size: [100.0, 80.0],
-            rotation: 0.0,
-        }]);
-        let open = rig.app.canvas.as_ref().expect("the canvas opens");
-        assert_eq!(open.document.canvas().items[0].transform.pos, [40.0, 30.0]);
-        assert!(rig.app.canvas_autosave.is_pending(), "the change is saved");
-        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
-
-        // One undo step restores the seed position, not an intermediate drag.
-        let open = rig.app.canvas.as_mut().expect("the canvas opens");
-        assert!(open.document.undo());
-        assert_eq!(open.document.canvas().items[0].transform.pos, [0.0, 0.0]);
-    }
-
-    #[test]
-    fn a_locked_item_ignores_a_transform() {
-        use crate::app::preview_tests::Rig;
-        use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
-        use tarragon_ui::canvas::ItemTransform;
-
-        let mut rig = Rig::new(&[], &[], 1);
-        rig.app.create_canvas();
-        {
-            let open = rig.app.canvas.as_mut().expect("the canvas opens");
-            open.document.edit(|canvas| {
-                canvas.items.push(Item {
-                    transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
-                    locked: true,
-                    kind: ItemKind::Image {
-                        source: ImageSource::Path {
-                            path: "/refs/a.png".to_owned(),
-                        },
-                    },
-                });
-            });
-        }
-
-        rig.app.apply_transform_items(vec![ItemTransform {
-            item: 0,
-            pos: [40.0, 30.0],
-            size: [100.0, 80.0],
-            rotation: 0.0,
-        }]);
-        let open = rig.app.canvas.as_ref().expect("the canvas opens");
-        assert_eq!(
-            open.document.canvas().items[0].transform.pos,
-            [0.0, 0.0],
-            "a locked item keeps its place"
-        );
-        // One undo removes the seed edit and leaves an empty canvas, so the
-        // ignored transform added no undo step.
-        let open = rig.app.canvas.as_mut().expect("the canvas opens");
-        assert!(open.document.undo());
-        assert_eq!(open.document.canvas().items.len(), 0);
-    }
-
-    #[test]
-    fn the_first_free_canvas_name_skips_taken_files() {
-        let dir = TempDir::new();
-        assert_eq!(next_canvas_name(&dir.0), "Canvas");
-
-        dir.take("Canvas.tcanvas");
-        assert_eq!(next_canvas_name(&dir.0), "Canvas 2");
-
-        dir.take("Canvas 2.tcanvas");
-        assert_eq!(next_canvas_name(&dir.0), "Canvas 3");
-    }
-}
+mod tests;

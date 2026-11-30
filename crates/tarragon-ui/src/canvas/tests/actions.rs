@@ -171,6 +171,55 @@ fn a_toolbar_button_raises_its_action() {
     );
 }
 
+#[test]
+fn a_toolbar_click_commits_the_open_editor() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
+    view.set_selection(&[0]);
+    draw(&ctx, &mut view, Vec::new());
+    key_frame(&ctx, &mut view, Key::T, Modifiers::NONE);
+    let at = super::screen_of(&view, [200.0, 200.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(at), primary(at, true, Modifiers::NONE)],
+    );
+    assert!(view.editing().is_some(), "the text tool opens an editor");
+    view.type_text("Note");
+    draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(at), primary(at, false, Modifiers::NONE)],
+    );
+
+    let flip = text_rect(&ctx, &mut view, "Flip H").center();
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(flip),
+            primary(flip, true, Modifiers::NONE),
+        ],
+    );
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(flip),
+            primary(flip, false, Modifiers::NONE),
+        ],
+    );
+
+    let events = view.take_events();
+    assert_eq!(events.len(), 2, "one commit and one action: {events:?}");
+    assert!(
+        matches!(&events[0], CanvasEvent::SetText { text, .. } if text == "Note"),
+        "the editor commits first: {events:?}"
+    );
+    assert_eq!(events[1], CanvasEvent::Action(SelectionAction::FlipH));
+}
+
 /// Draw one frame of the view and a text field in a corner, and return the
 /// view's events. The field is drawn after the view so it does not take the
 /// board's room.

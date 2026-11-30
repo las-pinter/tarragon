@@ -61,6 +61,11 @@ impl CanvasView {
             // Crop mode owns the pointer; the crop module reads it.
             return;
         }
+        if self.tool != super::Tool::Select || self.editor.is_some() {
+            // A text tool owns the pointer, and an open editor owns the board
+            // until it commits; the text module reads both.
+            return;
+        }
         if space {
             // Space+drag pans; drop any band or gesture so the pan changes
             // nothing.

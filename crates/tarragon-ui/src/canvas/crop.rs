@@ -31,6 +31,10 @@ impl CanvasView {
     /// Read crop-mode input: the double-click that enters, the drag that sets
     /// the crop, and Enter or a click outside that leaves.
     pub(super) fn crop_input(&mut self, ui: &Ui, response: &Response) {
+        if self.tool != super::Tool::Select {
+            // Crop mode belongs to the select tool.
+            return;
+        }
         if self.crop.is_none() {
             // A crop applies to one unlocked image; a group or a locked item
             // has no window to drag. The topmost item decides, so a locked

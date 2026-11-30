@@ -99,6 +99,7 @@ impl App {
                 CanvasEvent::ClearSelection => self.canvas_selection.clear(),
                 CanvasEvent::SelectRect(items) => self.set_selection_rect(items),
                 CanvasEvent::TransformItems(items) => self.apply_transform_items(items),
+                CanvasEvent::Crop { item, crop } => self.apply_crop(item, crop),
                 CanvasEvent::Action(action) => self.apply_selection_action(action),
                 CanvasEvent::Undo => self.undo_canvas(),
                 CanvasEvent::Redo => self.redo_canvas(),

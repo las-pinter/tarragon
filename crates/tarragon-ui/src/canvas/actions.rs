@@ -37,16 +37,33 @@ fn take_press(ui: &Ui, key: Key, modifiers: Modifiers) -> bool {
 const TOOLBAR_GAP: f32 = 44.0;
 /// The rough height of the toolbar, in points, to place it above the frame.
 const TOOLBAR_HEIGHT: f32 = 32.0;
+/// One toolbar button and what it asks for.
+#[derive(Clone, Copy)]
+enum Toolbar {
+    /// An action the app applies to the selection.
+    Action(SelectionAction),
+    /// Crop mode, which the view runs itself.
+    Crop,
+}
+
 /// The toolbar's buttons and the action each raises.
-const BUTTONS: [(&str, SelectionAction); 5] = [
-    ("Front", SelectionAction::BringFront),
-    ("Back", SelectionAction::SendBack),
-    ("Flip H", SelectionAction::FlipH),
-    ("Flip V", SelectionAction::FlipV),
-    ("Lock", SelectionAction::ToggleLock),
+const BUTTONS: [(&str, Toolbar); 6] = [
+    ("Front", Toolbar::Action(SelectionAction::BringFront)),
+    ("Back", Toolbar::Action(SelectionAction::SendBack)),
+    ("Flip H", Toolbar::Action(SelectionAction::FlipH)),
+    ("Flip V", Toolbar::Action(SelectionAction::FlipV)),
+    ("Crop", Toolbar::Crop),
+    ("Lock", Toolbar::Action(SelectionAction::ToggleLock)),
 ];
 
 impl CanvasView {
+    /// Queue an event that changes the document. Crop mode names an item by
+    /// index, and a mutation can renumber the items, so the mode leaves first.
+    fn push_change(&mut self, event: CanvasEvent) {
+        self.leave_crop();
+        self.events.push(event);
+    }
+
     /// Read the selection shortcuts and draw the selection toolbar.
     pub(super) fn actions(&mut self, ui: &mut Ui, area: Rect) {
         self.shortcuts(ui);
@@ -65,9 +82,9 @@ impl CanvasView {
             return;
         }
         if take_press(ui, Key::Z, Modifiers::COMMAND | Modifiers::SHIFT) {
-            self.events.push(CanvasEvent::Redo);
+            self.push_change(CanvasEvent::Redo);
         } else if take_press(ui, Key::Z, Modifiers::COMMAND) {
-            self.events.push(CanvasEvent::Undo);
+            self.push_change(CanvasEvent::Undo);
         }
         if self.selection.is_empty() {
             return;
@@ -75,26 +92,27 @@ impl CanvasView {
         if take_press(ui, Key::Delete, Modifiers::NONE)
             || take_press(ui, Key::Backspace, Modifiers::NONE)
         {
-            self.events
-                .push(CanvasEvent::Action(SelectionAction::Delete));
+            self.push_change(CanvasEvent::Action(SelectionAction::Delete));
         }
         if take_press(ui, Key::D, Modifiers::COMMAND) {
-            self.events
-                .push(CanvasEvent::Action(SelectionAction::Duplicate));
+            self.push_change(CanvasEvent::Action(SelectionAction::Duplicate));
         }
         if take_press(ui, Key::OpenBracket, Modifiers::NONE) {
-            self.events
-                .push(CanvasEvent::Action(SelectionAction::SendBack));
+            self.push_change(CanvasEvent::Action(SelectionAction::SendBack));
         }
         if take_press(ui, Key::CloseBracket, Modifiers::NONE) {
-            self.events
-                .push(CanvasEvent::Action(SelectionAction::BringFront));
+            self.push_change(CanvasEvent::Action(SelectionAction::BringFront));
         }
     }
 
     /// Draw the toolbar above the selection.
     fn toolbar(&mut self, ui: &mut Ui, area: Rect) {
         if self.selection.is_empty() {
+            return;
+        }
+        if self.crop.is_some() {
+            // Crop mode shows only the crop chrome; a document action leaves
+            // the mode, and Enter or a click outside leaves it too.
             return;
         }
         let Some(bounds) = self.selection_screen_bounds() else {
@@ -106,6 +124,8 @@ impl CanvasView {
             .clamp(area.left() + 8.0, area.right() - 8.0);
         let y = (bounds.top() - TOOLBAR_GAP - TOOLBAR_HEIGHT).max(area.top() + 4.0);
         let mut chosen = None;
+        // Crop mode needs one image; a group has no single crop window.
+        let crop_item = self.single_unlocked().map(|row| row.item);
         Area::new(Id::new("tarragon-canvas-toolbar"))
             .order(Order::Foreground)
             .pivot(Align2::CENTER_TOP)
@@ -118,6 +138,9 @@ impl CanvasView {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             for (label, action) in BUTTONS {
+                                if matches!(action, Toolbar::Crop) && crop_item.is_none() {
+                                    continue;
+                                }
                                 let button =
                                     Button::new(RichText::new(label).size(tokens::SIZE_CAPTION));
                                 if ui.add(button.frame(false)).clicked() {
@@ -127,8 +150,13 @@ impl CanvasView {
                         });
                     });
             });
-        if let Some(action) = chosen {
-            self.events.push(CanvasEvent::Action(action));
+        if let Some(Toolbar::Crop) = chosen
+            && let Some(item) = crop_item
+        {
+            self.enter_crop(item);
+            ui.ctx().request_repaint();
+        } else if let Some(Toolbar::Action(action)) = chosen {
+            self.push_change(CanvasEvent::Action(action));
             ui.ctx().request_repaint();
         }
     }

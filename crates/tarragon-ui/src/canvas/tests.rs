@@ -711,13 +711,7 @@ fn selectable_row(item: usize, min: [f32; 2], size: [f32; 2]) -> CanvasImageRow 
 
 /// The screen point of a scene point, from the last frame's mapping.
 fn screen_of(view: &CanvasView, scene: [f32; 2]) -> Pos2 {
-    let zoom = view.zoom.max(f32::EPSILON);
-    let centre = view.scene.center();
-    let area = view.board_area.center();
-    Pos2::new(
-        area.x + (scene[0] - centre.x) * zoom,
-        area.y + (scene[1] - centre.y) * zoom,
-    )
+    view.scene_to_screen(scene)
 }
 
 fn primary(pos: Pos2, pressed: bool, modifiers: Modifiers) -> Event {
@@ -777,4 +771,5 @@ fn transform_event(events: &[CanvasEvent]) -> Option<Vec<ItemTransform>> {
 }
 
 mod actions;
+mod crop;
 mod selection;

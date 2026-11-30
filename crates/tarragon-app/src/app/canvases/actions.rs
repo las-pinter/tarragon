@@ -1,6 +1,7 @@
 //! The canvas selection actions: front and back, flip, lock, delete,
-//! duplicate, and undo and redo.
+//! duplicate, undo, redo, and crop.
 
+use tarragon_canvas::{Crop, ItemKind, clamp_crop};
 use tarragon_ui::canvas::SelectionAction;
 
 use super::App;
@@ -8,7 +9,44 @@ use super::App;
 /// The offset a duplicate takes from its original, in scene points.
 const DUPLICATE_OFFSET: f32 = 20.0;
 
+/// Whether two crop windows match within a tiny tolerance, so a drag that
+/// finds the stored window again adds no undo step.
+fn same_crop(a: Crop, b: Crop) -> bool {
+    const EPSILON: f32 = 1e-3;
+    (a.x - b.x).abs() <= EPSILON
+        && (a.y - b.y).abs() <= EPSILON
+        && (a.width - b.width).abs() <= EPSILON
+        && (a.height - b.height).abs() <= EPSILON
+}
+
 impl App {
+    /// Set one image's crop window, display only, as one undo step.
+    pub(super) fn apply_crop(&mut self, item: usize, crop: Crop) {
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        let Some(target) = open.document.canvas().items.get(item) else {
+            return;
+        };
+        if !matches!(target.kind, ItemKind::Image { .. }) || target.locked {
+            return;
+        }
+        let crop = clamp_crop(crop);
+        if target
+            .transform
+            .crop
+            .is_some_and(|stored| same_crop(stored, crop))
+        {
+            return;
+        }
+        open.document.edit(|canvas| {
+            if let Some(target) = canvas.items.get_mut(item) {
+                target.transform.crop = Some(crop);
+            }
+        });
+        self.mark_canvas_edit();
+    }
+
     /// Apply a toolbar or shortcut action to the selection. A stale index is
     /// dropped first; each action is one undo step and saves with the next
     /// autosave.
@@ -330,6 +368,125 @@ mod tests {
         rig.app.apply_selection_action(SelectionAction::SendBack);
         assert_eq!(positions(&rig), [150.0, 300.0, 0.0]);
         assert_eq!(rig.app.canvas_selection, vec![0, 1]);
+    }
+
+    #[test]
+    fn a_crop_is_one_display_only_step() {
+        use tarragon_canvas::Crop;
+
+        let mut rig = rig_with_items(1);
+        rig.app.apply_crop(
+            0,
+            Crop {
+                x: 0.25,
+                y: 0.25,
+                width: 0.5,
+                height: 0.5,
+            },
+        );
+        let crop = |rig: &Rig| {
+            rig.app
+                .canvas
+                .as_ref()
+                .expect("the canvas opens")
+                .document
+                .canvas()
+                .items[0]
+                .transform
+                .crop
+        };
+        assert_eq!(
+            crop(&rig),
+            Some(Crop {
+                x: 0.25,
+                y: 0.25,
+                width: 0.5,
+                height: 0.5,
+            })
+        );
+        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
+        rig.app.undo_canvas();
+        assert_eq!(crop(&rig), None, "one step restores the whole image");
+    }
+
+    #[test]
+    fn a_crop_is_clamped_and_a_locked_item_ignores_it() {
+        use tarragon_canvas::Crop;
+
+        let mut rig = rig_with_items(1);
+        rig.app.apply_crop(
+            0,
+            Crop {
+                x: 0.9,
+                y: 0.9,
+                width: 0.5,
+                height: 0.5,
+            },
+        );
+        let stored = rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .document
+            .canvas()
+            .items[0]
+            .transform
+            .crop
+            .expect("a crop");
+        assert!(stored.x <= 0.5, "x {}", stored.x);
+        assert!(stored.y <= 0.5, "y {}", stored.y);
+
+        let open = rig.app.canvas.as_mut().expect("the canvas opens");
+        open.document.edit(|canvas| canvas.items[0].locked = true);
+        rig.app.apply_crop(
+            0,
+            Crop {
+                x: 0.0,
+                y: 0.0,
+                width: 0.4,
+                height: 0.4,
+            },
+        );
+        let kept = rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .document
+            .canvas()
+            .items[0]
+            .transform
+            .crop
+            .expect("a crop");
+        assert_eq!(kept, stored, "a locked item keeps its crop");
+    }
+
+    #[test]
+    fn a_crop_that_finds_the_stored_window_adds_no_step() {
+        use tarragon_canvas::Crop;
+
+        let mut rig = rig_with_items(1);
+        let crop = Crop {
+            x: 0.25,
+            y: 0.25,
+            width: 0.5,
+            height: 0.5,
+        };
+        rig.app.apply_crop(0, crop);
+        rig.app.apply_crop(0, crop);
+        rig.app.undo_canvas();
+        let stored = rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .document
+            .canvas()
+            .items[0]
+            .transform
+            .crop;
+        assert_eq!(stored, None, "the repeat crop added no step");
     }
 
     #[test]

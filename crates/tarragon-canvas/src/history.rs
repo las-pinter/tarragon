@@ -14,6 +14,7 @@ pub struct Document {
     canvas: Canvas,
     undo: VecDeque<Canvas>,
     redo: Vec<Canvas>,
+    revision: u64,
 }
 
 impl Document {
@@ -27,6 +28,7 @@ impl Document {
             canvas,
             undo: VecDeque::new(),
             redo: Vec::new(),
+            revision: 0,
         }
     }
 
@@ -36,11 +38,22 @@ impl Document {
         &self.canvas
     }
 
+    /// The number of changes applied since the canvas opened.
+    ///
+    /// Every successful [`Self::edit`], [`Self::undo`], and [`Self::redo`]
+    /// moves it forward, so a caller that derives data from the canvas can
+    /// rebuild only when the number changes.
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// Apply `edit` as one undo step.
     ///
     /// The canvas before the edit is stored, the oldest step falls off above
     /// [`Self::UNDO_LIMIT`], and the redo list is cleared.
     pub fn edit(&mut self, edit: impl FnOnce(&mut Canvas)) {
+        self.revision += 1;
         self.undo.push_back(self.canvas.clone());
         if self.undo.len() > Self::UNDO_LIMIT {
             self.undo.pop_front();
@@ -54,6 +67,7 @@ impl Document {
         let Some(previous) = self.undo.pop_back() else {
             return false;
         };
+        self.revision += 1;
         self.redo
             .push(std::mem::replace(&mut self.canvas, previous));
         true
@@ -64,6 +78,7 @@ impl Document {
         let Some(next) = self.redo.pop() else {
             return false;
         };
+        self.revision += 1;
         self.undo
             .push_back(std::mem::replace(&mut self.canvas, next));
         true

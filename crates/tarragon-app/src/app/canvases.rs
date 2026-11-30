@@ -71,14 +71,36 @@ impl App {
         self.take_canvas_results(ctx);
         self.request_canvas_textures(ctx);
         self.publish_canvas_images();
-        self.publish_canvas_texts();
-        self.publish_canvas_drawings();
+        self.publish_canvas_items();
         self.take_file_drops(ctx);
         self.save_canvas_due(ctx);
         if self.canvas_autosave.is_pending() {
             // No input follows an edit, so the due save needs a frame.
             ctx.request_repaint_after(AUTOSAVE_DELAY);
         }
+    }
+
+    /// Rebuild the text and drawing rows only when the document changed;
+    /// true when they were rebuilt.
+    ///
+    /// Both row lists are derived from the document's items, so a frame
+    /// without an edit has nothing new to publish. With no canvas open the
+    /// rows are cleared once, when the open revision leaves.
+    fn publish_canvas_items(&mut self) -> bool {
+        let revision = self.canvas.as_ref().map(|open| open.document.revision());
+        if self.canvas_revision == revision {
+            return false;
+        }
+        self.canvas_revision = revision;
+        self.publish_item_rows();
+        true
+    }
+
+    /// Hand the view the open canvas's text and drawing rows; with no canvas
+    /// open the same pair clears them.
+    fn publish_item_rows(&mut self) {
+        self.publish_canvas_texts();
+        self.publish_canvas_drawings();
     }
 
     /// Take the choices the Canvases view reported; true when there were any.
@@ -368,6 +390,7 @@ impl App {
                     document,
                 });
                 self.canvas_autosave = Autosave::new();
+                self.canvas_revision = None;
                 self.canvas_failed.clear();
                 self.canvas_relink = None;
                 self.canvas_selection.clear();
@@ -385,6 +408,10 @@ impl App {
                 tracing::warn!("cannot open the canvas {}: {error}", path.display());
                 self.reset_canvas_textures();
                 self.canvas = None;
+                // The gate cannot clear the rows itself: with no canvas open
+                // and no cached revision the two compare equal, so clear here.
+                self.canvas_revision = None;
+                self.publish_item_rows();
                 self.canvas_missing.clear();
                 self.canvas_failed.clear();
                 self.canvas_selection.clear();

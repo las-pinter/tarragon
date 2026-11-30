@@ -27,6 +27,9 @@ pub(super) mod crop;
 pub(super) mod gesture;
 pub(super) mod selection;
 pub(super) mod strip;
+pub(super) mod text;
+
+pub use text::{CanvasTextRow, TextKind, Tool};
 
 /// The width of the canvas list, in points.
 const LIST_WIDTH: f32 = 260.0;
@@ -131,6 +134,21 @@ pub enum CanvasEvent {
     TransformItems(Vec<ItemTransform>),
     /// The selection toolbar or a shortcut asked for an action.
     Action(SelectionAction),
+    /// A text edit finished. `item` is none for a new text item.
+    SetText {
+        /// The edited item, or none for a new one.
+        item: Option<usize>,
+        /// The top-left corner in scene points.
+        at: [f32; 2],
+        /// The item's size in scene points.
+        size: [f32; 2],
+        /// The label size, or the note kind.
+        kind: TextKind,
+        /// The text colour, as sRGB bytes.
+        ink: [u8; 4],
+        /// The text.
+        text: String,
+    },
     /// Undo one step.
     Undo,
     /// Redo one step.
@@ -263,6 +281,16 @@ pub struct CanvasView {
     notice: Option<String>,
     /// Whether another window owns the keyboard, so no board shortcut acts.
     keys_blocked: bool,
+    /// The text items and notes the board paints.
+    texts: Vec<CanvasTextRow>,
+    /// The active tool.
+    tool: Tool,
+    /// The text editor, while one is open.
+    editor: Option<text::TextEditor>,
+    /// The size preset a new label takes.
+    text_preset: tarragon_canvas::TextSize,
+    /// The ink a new text item takes.
+    text_ink: egui::Color32,
 }
 
 impl CanvasView {
@@ -294,6 +322,11 @@ impl CanvasView {
             preview: HashMap::new(),
             notice: None,
             keys_blocked: false,
+            texts: Vec::new(),
+            tool: Tool::Select,
+            editor: None,
+            text_preset: tarragon_canvas::TextSize::M,
+            text_ink: tokens::CORAL_BRIGHT,
         }
     }
 
@@ -457,6 +490,11 @@ impl CanvasView {
         self.images = images;
     }
 
+    /// Replace the text items and notes the board paints.
+    pub fn set_texts(&mut self, texts: Vec<CanvasTextRow>) {
+        self.texts = texts;
+    }
+
     /// Replace the selected item indices.
     pub fn set_selection(&mut self, items: &[usize]) {
         self.selection = items.iter().copied().collect();
@@ -476,6 +514,7 @@ impl CanvasView {
         self.preview.clear();
         self.drag_select = None;
         self.leave_crop();
+        self.editor = None;
     }
 
     /// Enter crop mode on an image item.

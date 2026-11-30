@@ -47,17 +47,29 @@ const FIT_PAD: f32 = 48.0;
 impl CanvasView {
     /// Draw the board, its grid, and the overlays.
     pub(super) fn board(&mut self, ui: &mut Ui) {
+        // A queued canvas switch replaces the open document after this frame;
+        // the editor's text belongs to the open canvas, so commit it first.
+        if self.editor.is_some()
+            && self
+                .events
+                .iter()
+                .any(|event| matches!(event, super::CanvasEvent::New | super::CanvasEvent::Open(_)))
+        {
+            self.commit_open_editor(ui.ctx());
+        }
         let area = ui.available_rect_before_wrap();
         self.board_area = area;
         let scene = Scene::new()
             .zoom_range(Rangef::new(MIN_ZOOM, MAX_ZOOM))
             .drag_pan_buttons(DragPanButtons::MIDDLE);
         let images = &self.images;
+        let texts = &self.texts;
+        let editing = self.editor.as_ref().and_then(|editor| editor.item);
         let preview = &self.preview;
         let mut relink = None;
         let response = scene
             .show(ui, &mut self.scene, |ui| {
-                paint_images(ui, images, preview, &mut relink);
+                paint_items(ui, images, texts, preview, editing, &mut relink);
             })
             .response;
         if let Some(item) = relink {
@@ -96,11 +108,16 @@ impl CanvasView {
         self.minimap(ui, area);
         self.zoom_bar(ui, area);
         self.finish_strip_drag(ui);
+        self.tool_keys(ui);
+        let was_editing = self.editor.is_some();
+        self.text_editor(ui, &response);
+        self.text_tool_input(ui, &response, was_editing);
         self.crop_input(ui, &response);
         self.selection_input(ui, &response);
         self.paint_selection(ui, area);
         self.paint_crop(ui, area);
         self.actions(ui, area);
+        self.tools(ui, area);
     }
 
     /// Report a strip drag released over the board.
@@ -249,65 +266,94 @@ pub(super) fn content_bounds() -> Rect {
     Rect::from_center_size(Pos2::ZERO, BOARD_SIZE)
 }
 
-/// Paint the image items in z order. An item whose source is gone shows the
-/// placeholder even when a texture of its last file still sits in memory; an
-/// item whose texture has not arrived shows its frame, turned with the item.
-/// A gesture's preview transform replaces an item's stored frame while it
-/// drags.
-fn paint_images(
+/// Paint the images and the text items in document order, so the item order
+/// decides which of them covers which. Both row lists arrive sorted by the
+/// item index, which the merge relies on.
+fn paint_items(
     ui: &mut Ui,
     images: &[CanvasImageRow],
+    texts: &[super::CanvasTextRow],
+    preview: &HashMap<usize, ItemTransform>,
+    editing: Option<usize>,
+    relink: &mut Option<usize>,
+) {
+    let mut images = images.iter().peekable();
+    let mut texts = texts.iter().peekable();
+    loop {
+        let next_image = images.peek().map(|row| row.item);
+        let next_text = texts.peek().map(|row| row.item);
+        match (next_image, next_text) {
+            (Some(image), Some(text)) if image < text => {
+                paint_image(ui, images.next().expect("peeked"), preview, relink);
+            }
+            (_, Some(_)) => {
+                let text = texts.next().expect("peeked");
+                super::text::paint_text(ui, text, editing);
+            }
+            (Some(_), None) => {
+                paint_image(ui, images.next().expect("peeked"), preview, relink);
+            }
+            (None, None) => break,
+        }
+    }
+}
+
+/// Paint one image row, or its placeholder. An item whose source is gone
+/// shows the placeholder even when a texture of its last file still sits in
+/// memory; an item whose texture has not arrived shows its frame, turned with
+/// the item. A gesture's preview transform replaces an item's stored frame
+/// while it drags.
+fn paint_image(
+    ui: &mut Ui,
+    image: &CanvasImageRow,
     preview: &HashMap<usize, ItemTransform>,
     relink: &mut Option<usize>,
 ) {
-    for image in images {
-        let (rect, rotation) = preview
-            .get(&image.item)
-            .map_or((image.rect, image.rotation), ItemTransform::frame);
-        let texture = if image.missing {
-            None
-        } else {
-            image.texture.as_ref()
-        };
-        let Some(texture) = texture else {
-            let frame = egui::epaint::RectShape::new(
-                rect,
-                CornerRadius::same(tokens::RADIUS_M),
-                tokens::BG_TERTIARY,
-                Stroke::new(1.0, tokens::BORDER_SUBTLE),
-                StrokeKind::Inside,
-            )
-            .with_angle(rotation);
-            ui.painter().add(frame);
-            if image.missing || image.failed {
-                let label = if image.missing {
-                    "Missing"
-                } else {
-                    "Can't load"
-                };
-                ui.painter().text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    label,
-                    FontId::proportional(tokens::SIZE_BODY),
-                    tokens::TEXT_SECONDARY,
-                );
-                let size = vec2(96.0, 30.0);
-                let at = rect.center() + vec2(0.0, 30.0);
-                let button =
-                    egui::Button::new(egui::RichText::new("Relink").size(tokens::SIZE_BODY));
-                if ui.put(Rect::from_center_size(at, size), button).clicked() {
-                    *relink = Some(image.item);
-                }
+    let (rect, rotation) = preview
+        .get(&image.item)
+        .map_or((image.rect, image.rotation), ItemTransform::frame);
+    let texture = if image.missing {
+        None
+    } else {
+        image.texture.as_ref()
+    };
+    let Some(texture) = texture else {
+        let frame = egui::epaint::RectShape::new(
+            rect,
+            CornerRadius::same(tokens::RADIUS_M),
+            tokens::BG_TERTIARY,
+            Stroke::new(1.0, tokens::BORDER_SUBTLE),
+            StrokeKind::Inside,
+        )
+        .with_angle(rotation);
+        ui.painter().add(frame);
+        if image.missing || image.failed {
+            let label = if image.missing {
+                "Missing"
+            } else {
+                "Can't load"
+            };
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                label,
+                FontId::proportional(tokens::SIZE_BODY),
+                tokens::TEXT_SECONDARY,
+            );
+            let size = vec2(96.0, 30.0);
+            let at = rect.center() + vec2(0.0, 30.0);
+            let button = egui::Button::new(egui::RichText::new("Relink").size(tokens::SIZE_BODY));
+            if ui.put(Rect::from_center_size(at, size), button).clicked() {
+                *relink = Some(image.item);
             }
-            continue;
-        };
-        let mut picture = egui::Image::new((texture.id(), rect.size())).uv(image.uv);
-        if rotation != 0.0 {
-            picture = picture.rotate(rotation, Vec2::splat(0.5));
         }
-        picture.paint_at(ui, rect);
+        return;
+    };
+    let mut picture = egui::Image::new((texture.id(), rect.size())).uv(image.uv);
+    if rotation != 0.0 {
+        picture = picture.rotate(rotation, Vec2::splat(0.5));
     }
+    picture.paint_at(ui, rect);
 }
 
 /// The on-screen scale of `scene` inside `area`.

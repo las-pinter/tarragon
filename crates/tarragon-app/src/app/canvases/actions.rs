@@ -254,7 +254,7 @@ mod tests {
     )]
     fn rig_with_items(count: usize) -> Rig {
         let mut rig = Rig::new(&[], &[], 1);
-        rig.app.create_canvas();
+        rig.app.create_canvas(&rig.ctx);
         let open = rig.app.canvas.as_mut().expect("the canvas opens");
         open.document.edit(|canvas| {
             canvas.items = (0..count)
@@ -487,6 +487,205 @@ mod tests {
             .transform
             .crop;
         assert_eq!(stored, None, "the repeat crop added no step");
+    }
+
+    #[test]
+    fn a_text_edit_adds_one_item_and_one_step() {
+        use tarragon_canvas::TextSize;
+        use tarragon_ui::canvas::TextKind;
+
+        let mut rig = rig_with_items(1);
+        rig.app.apply_text(
+            None,
+            [10.0, 20.0],
+            [80.0, 30.0],
+            TextKind::Text(TextSize::M),
+            [0xe0, 0x65, 0x40, 0xff],
+            "Hello".to_owned(),
+        );
+        let open = rig.app.canvas.as_ref().expect("the canvas opens");
+        let items = &open.document.canvas().items;
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1].transform.pos, [10.0, 20.0]);
+        assert_eq!(items[1].transform.size, [80.0, 30.0]);
+        assert!(matches!(
+            &items[1].kind,
+            tarragon_canvas::ItemKind::Text { text, size, .. }
+                if text == "Hello" && *size == TextSize::M
+        ));
+        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
+        rig.app.undo_canvas();
+        assert_eq!(
+            rig.app
+                .canvas
+                .as_ref()
+                .expect("the canvas opens")
+                .document
+                .canvas()
+                .items
+                .len(),
+            1,
+            "one step removes the new item"
+        );
+    }
+
+    #[test]
+    fn a_text_edit_updates_the_item_in_one_step() {
+        use tarragon_ui::canvas::TextKind;
+
+        let mut rig = rig_with_items(1);
+        rig.app.apply_text(
+            None,
+            [0.0, 0.0],
+            [80.0, 30.0],
+            TextKind::Text(tarragon_canvas::TextSize::M),
+            [0xe0, 0x65, 0x40, 0xff],
+            "Old".to_owned(),
+        );
+        // The new item is the second one; the edit changes it in place.
+        rig.app.apply_text(
+            Some(1),
+            [0.0, 0.0],
+            [220.0, 150.0],
+            TextKind::Sticky,
+            [0xfa, 0xc7, 0x75, 0xff],
+            "Note".to_owned(),
+        );
+        let kind = |rig: &Rig| {
+            rig.app
+                .canvas
+                .as_ref()
+                .expect("the canvas opens")
+                .document
+                .canvas()
+                .items[1]
+                .kind
+                .clone()
+        };
+        assert!(matches!(
+            kind(&rig),
+            tarragon_canvas::ItemKind::Sticky { text, .. } if text == "Note"
+        ));
+        rig.app.undo_canvas();
+        assert!(matches!(
+            kind(&rig),
+            tarragon_canvas::ItemKind::Text { text, .. } if text == "Old"
+        ));
+    }
+
+    #[test]
+    fn a_stale_index_never_turns_an_image_into_text() {
+        use tarragon_ui::canvas::TextKind;
+
+        let mut rig = rig_with_items(1);
+        rig.app.apply_text(
+            Some(0),
+            [0.0, 0.0],
+            [80.0, 30.0],
+            TextKind::Sticky,
+            [0, 0, 0, 255],
+            "Not here".to_owned(),
+        );
+        let kind = rig
+            .app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .document
+            .canvas()
+            .items[0]
+            .kind
+            .clone();
+        assert!(
+            matches!(kind, tarragon_canvas::ItemKind::Image { .. }),
+            "the image keeps its kind"
+        );
+
+        // An empty edit removes a text item; it never removes another kind.
+        rig.app.apply_text(
+            Some(0),
+            [0.0, 0.0],
+            [1.0, 1.0],
+            TextKind::Sticky,
+            [0, 0, 0, 255],
+            String::new(),
+        );
+        assert_eq!(
+            rig.app
+                .canvas
+                .as_ref()
+                .expect("the canvas opens")
+                .document
+                .canvas()
+                .items
+                .len(),
+            1,
+            "an empty edit never removes another kind"
+        );
+    }
+
+    #[test]
+    fn an_empty_text_changes_nothing() {
+        use tarragon_ui::canvas::TextKind;
+
+        let mut rig = rig_with_items(1);
+        rig.app.apply_text(
+            None,
+            [0.0, 0.0],
+            [10.0, 10.0],
+            TextKind::Sticky,
+            [0, 0, 0, 255],
+            "   ".to_owned(),
+        );
+        assert_eq!(
+            rig.app
+                .canvas
+                .as_ref()
+                .expect("the canvas opens")
+                .document
+                .canvas()
+                .items
+                .len(),
+            1,
+            "no item for empty text"
+        );
+    }
+
+    #[test]
+    fn an_empty_edit_removes_the_item_in_one_step() {
+        use tarragon_ui::canvas::TextKind;
+
+        let mut rig = rig_with_items(1);
+        rig.app.apply_text(
+            None,
+            [10.0, 20.0],
+            [80.0, 30.0],
+            TextKind::Text(tarragon_canvas::TextSize::M),
+            [0xe0, 0x65, 0x40, 0xff],
+            "Gone soon".to_owned(),
+        );
+        rig.app.apply_text(
+            Some(1),
+            [10.0, 20.0],
+            [1.0, 1.0],
+            TextKind::Text(tarragon_canvas::TextSize::M),
+            [0xe0, 0x65, 0x40, 0xff],
+            "  ".to_owned(),
+        );
+        let len = |rig: &Rig| {
+            rig.app
+                .canvas
+                .as_ref()
+                .expect("the canvas opens")
+                .document
+                .canvas()
+                .items
+                .len()
+        };
+        assert_eq!(len(&rig), 1, "the emptied item is removed");
+        assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
+        rig.app.undo_canvas();
+        assert_eq!(len(&rig), 2, "one step restores it");
     }
 
     #[test]

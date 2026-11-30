@@ -202,7 +202,7 @@ mod tests {
         image::RgbaImage::from_pixel(4, 4, image::Rgba([40, 160, 90, 255]))
             .save(&source)
             .expect("write the image");
-        rig.app.create_canvas();
+        rig.app.create_canvas(&rig.ctx);
         let canvas = rig
             .app
             .canvas
@@ -254,7 +254,7 @@ mod tests {
         image::RgbaImage::from_pixel(4, 4, image::Rgba([40, 160, 90, 255]))
             .save(&source)
             .expect("write the image");
-        rig.app.create_canvas();
+        rig.app.create_canvas(&rig.ctx);
         {
             let open = rig.app.canvas.as_mut().expect("the canvas opens");
             open.document.edit(|canvas| {
@@ -316,7 +316,7 @@ mod tests {
         image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 60, 40, 255]))
             .save(&source)
             .expect("write the image");
-        rig.app.create_canvas();
+        rig.app.create_canvas(&rig.ctx);
         assert!(rig.app.canvas.is_some(), "the new canvas opens");
         rig.app.shell.set_workspace(Workspace::Canvases);
         // The frame records the board area the drop point maps through.

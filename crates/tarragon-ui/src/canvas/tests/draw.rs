@@ -1,6 +1,6 @@
 //! The drawing tool tests of the Canvases view.
 
-use egui::{Event, Key, Modifiers, Pos2};
+use egui::{Event, Key, Modifiers, Pos2, pos2};
 
 use tarragon_canvas::ItemKind;
 
@@ -451,6 +451,40 @@ fn the_width_choice_reaches_a_stroke() {
     assert!(
         matches!(kind, ItemKind::Stroke { width: 4.0, .. }),
         "the thick width reaches the stroke: {kind:?}"
+    );
+}
+
+#[test]
+fn a_short_arrow_frame_reaches_its_barbs() {
+    let width = 4.0;
+    let from = [0.0, 0.0];
+    let to = [5.0, 0.0];
+    let row = CanvasDrawingRow {
+        item: 0,
+        kind: DrawingKind::Arrow {
+            ink: egui::Color32::WHITE,
+            width,
+            from,
+            to,
+        },
+    };
+    let frame = row.frame();
+    // The head the painter draws: 16 points back from the tip, turned by
+    // 0.45 radians to each side.
+    let head_length = (width * 4.0_f32).max(10.0);
+    let tip = |turn: f32| {
+        let (sin, cos) = turn.sin_cos();
+        pos2(to[0] - head_length * cos, to[1] - head_length * sin)
+    };
+    assert!(
+        frame.contains(tip(0.45)),
+        "the left barb ({:?}) lies inside the frame {frame:?}",
+        tip(0.45)
+    );
+    assert!(
+        frame.contains(tip(-0.45)),
+        "the right barb ({:?}) lies inside the frame {frame:?}",
+        tip(-0.45)
     );
 }
 

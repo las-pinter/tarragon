@@ -169,6 +169,35 @@ fn a_sticky_note_paints_a_tinted_box() {
 }
 
 #[test]
+fn a_note_wraps_its_text_inside_the_box() {
+    fn rows(shape: &egui::epaint::Shape, text: &str) -> Option<usize> {
+        match shape {
+            egui::epaint::Shape::Text(shape) if shape.galley.text() == text => {
+                Some(shape.galley.rows.len())
+            }
+            egui::epaint::Shape::Vec(shapes) => shapes.iter().find_map(|s| rows(s, text)),
+            _ => None,
+        }
+    }
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    let long = "Keep the palette cold, and warm accents only on the lanterns";
+    view.set_texts(vec![text_row(
+        0,
+        long,
+        [0.0, 0.0],
+        [220.0, 150.0],
+        TextKind::Sticky,
+    )]);
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    let count = shapes
+        .iter()
+        .find_map(|clipped| rows(&clipped.shape, long))
+        .expect("the note paints its text");
+    assert!(count > 1, "a long note wraps inside its box: {count} rows");
+}
+
+#[test]
 fn the_text_tool_places_and_commits_a_label() {
     let ctx = crate::test_support::context();
     let mut view = CanvasView::new();

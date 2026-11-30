@@ -21,10 +21,22 @@ pub enum Tool {
     /// Select and transform items.
     #[default]
     Select,
+    /// Pan the board with a primary drag.
+    Pan,
     /// Place or edit text items.
     Text,
     /// Place or edit sticky notes.
     Sticky,
+    /// Draw pen strokes.
+    Pen,
+    /// Draw an arrow.
+    Arrow,
+    /// Draw a plain line.
+    Line,
+    /// Draw a rectangle.
+    Rect,
+    /// Remove drawings under the pointer.
+    Eraser,
 }
 
 /// The kind of text an item paints.
@@ -62,7 +74,7 @@ const EDITOR_WIDTH: f32 = 240.0;
 /// The frame margin and border around the editor field, in points.
 const EDITOR_INSET: f32 = 5.0;
 /// The four ink colours of the design page.
-const INKS: [Color32; 4] = [
+pub(super) const INKS: [Color32; 4] = [
     tokens::CORAL_BRIGHT,
     tokens::AMBER_ACCENT,
     tokens::TEXT_PRIMARY,
@@ -116,14 +128,33 @@ impl CanvasView {
         if self.keys_blocked || ui.ctx().text_edit_focused() || self.editor.is_some() {
             return;
         }
-        if press(ui, Key::V) {
-            self.tool = Tool::Select;
+        let next = if press(ui, Key::V) {
+            Some(Tool::Select)
+        } else if press(ui, Key::H) {
+            Some(Tool::Pan)
         } else if press(ui, Key::T) {
-            self.tool = Tool::Text;
-            self.leave_crop();
+            Some(Tool::Text)
         } else if press(ui, Key::N) {
-            self.tool = Tool::Sticky;
-            self.leave_crop();
+            Some(Tool::Sticky)
+        } else if press(ui, Key::P) {
+            Some(Tool::Pen)
+        } else if press(ui, Key::A) {
+            Some(Tool::Arrow)
+        } else if press(ui, Key::L) {
+            Some(Tool::Line)
+        } else if press(ui, Key::R) {
+            Some(Tool::Rect)
+        } else if press(ui, Key::E) {
+            Some(Tool::Eraser)
+        } else {
+            None
+        };
+        if let Some(tool) = next {
+            self.tool = tool;
+            self.drawing = None;
+            if tool != Tool::Select {
+                self.leave_crop();
+            }
         }
     }
 
@@ -135,7 +166,7 @@ impl CanvasView {
         response: &egui::Response,
         was_editing: bool,
     ) {
-        if self.tool == Tool::Select
+        if !matches!(self.tool, Tool::Text | Tool::Sticky)
             || self.crop.is_some()
             || was_editing
             // Space+drag pans; it never opens an editor.
@@ -173,7 +204,7 @@ impl CanvasView {
             Tool::Sticky => TextKind::Sticky,
             _ => TextKind::Text(self.text_preset),
         };
-        self.open_editor(None, point, kind, self.text_ink);
+        self.open_editor(None, point, kind, self.ink);
         ui.ctx().request_repaint();
     }
 
@@ -195,37 +226,47 @@ impl CanvasView {
         self.drag_select = None;
     }
 
-    /// Draw the bottom tool bar and, while a text tool is active, its size and
-    /// ink choices.
+    /// Draw the bottom tool bar and the choices of the active tool.
     pub(super) fn tools(&mut self, ui: &mut Ui, area: Rect) {
         const BAR_HEIGHT: f32 = 36.0;
         let at = Pos2::new(area.center().x, area.bottom() - 12.0);
         if let Some(tool) = tools::tool_bar(ui, at, self.tool) {
             self.tool = tool;
+            self.drawing = None;
             self.commit_open_editor(ui.ctx());
             if tool != Tool::Select {
                 self.leave_crop();
             }
         }
-        if self.tool == Tool::Select {
+        if matches!(self.tool, Tool::Select | Tool::Pan | Tool::Eraser) {
             return;
         }
         let at = Pos2::new(at.x, at.y - BAR_HEIGHT - 8.0);
-        let (ink, preset) =
-            tools::text_choices(ui, at, self.tool, self.editor_size(), self.editor_ink());
-        if let Some(size) = preset {
-            self.text_preset = size;
-            if let Some(editor) = &mut self.editor
-                && matches!(editor.kind, TextKind::Text(_))
-            {
-                editor.kind = TextKind::Text(size);
+        if matches!(self.tool, Tool::Text | Tool::Sticky) {
+            let (ink, preset) =
+                tools::text_choices(ui, at, self.tool, self.editor_size(), self.editor_ink());
+            if let Some(size) = preset {
+                self.text_preset = size;
+                if let Some(editor) = &mut self.editor
+                    && matches!(editor.kind, TextKind::Text(_))
+                {
+                    editor.kind = TextKind::Text(size);
+                }
             }
+            if let Some(colour) = ink {
+                self.ink = colour;
+                if let Some(editor) = &mut self.editor {
+                    editor.ink = colour;
+                }
+            }
+            return;
         }
+        let (ink, width) = tools::draw_choices(ui, at, self.editor_ink(), self.stroke_width);
         if let Some(colour) = ink {
-            self.text_ink = colour;
-            if let Some(editor) = &mut self.editor {
-                editor.ink = colour;
-            }
+            self.ink = colour;
+        }
+        if let Some(width) = width {
+            self.stroke_width = width;
         }
     }
 
@@ -242,9 +283,7 @@ impl CanvasView {
 
     /// The ink an open editor shows.
     fn editor_ink(&self) -> Color32 {
-        self.editor
-            .as_ref()
-            .map_or(self.text_ink, |editor| editor.ink)
+        self.editor.as_ref().map_or(self.ink, |editor| editor.ink)
     }
 
     /// Draw the in-place editor and commit it when the user leaves it.

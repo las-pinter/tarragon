@@ -64,12 +64,20 @@ impl CanvasView {
             .drag_pan_buttons(DragPanButtons::MIDDLE);
         let images = &self.images;
         let texts = &self.texts;
+        let drawings = &self.drawings;
         let editing = self.editor.as_ref().and_then(|editor| editor.item);
         let preview = &self.preview;
+        let drag = self
+            .drawing
+            .as_ref()
+            .map(|drag| (self.tool, drag, self.ink, self.stroke_width));
         let mut relink = None;
         let response = scene
             .show(ui, &mut self.scene, |ui| {
-                paint_items(ui, images, texts, preview, editing, &mut relink);
+                paint_items(ui, images, texts, drawings, preview, editing, &mut relink);
+                if let Some((tool, drag, ink, width)) = drag {
+                    super::draw::paint_drag(ui, tool, drag, ink, width);
+                }
             })
             .response;
         if let Some(item) = relink {
@@ -87,7 +95,7 @@ impl CanvasView {
         }
         self.zoom = scale;
 
-        if ui.input(|input| input.key_down(Key::Space))
+        if (ui.input(|input| input.key_down(Key::Space)) || self.tool == super::Tool::Pan)
             && response.dragged_by(egui::PointerButton::Primary)
         {
             // The scene layer's transform already scales the delta into scene
@@ -112,6 +120,7 @@ impl CanvasView {
         let was_editing = self.editor.is_some();
         self.text_editor(ui, &response);
         self.text_tool_input(ui, &response, was_editing);
+        self.draw_input(ui, &response);
         self.crop_input(ui, &response);
         self.selection_input(ui, &response);
         self.paint_selection(ui, area);
@@ -266,34 +275,44 @@ pub(super) fn content_bounds() -> Rect {
     Rect::from_center_size(Pos2::ZERO, BOARD_SIZE)
 }
 
-/// Paint the images and the text items in document order, so the item order
-/// decides which of them covers which. Both row lists arrive sorted by the
-/// item index, which the merge relies on.
+/// Paint the images, text items, and drawings in document order, so the item
+/// order decides which of them covers which. The three row lists arrive
+/// sorted by the item index, which the merge relies on.
 fn paint_items(
     ui: &mut Ui,
     images: &[CanvasImageRow],
     texts: &[super::CanvasTextRow],
+    drawings: &[super::CanvasDrawingRow],
     preview: &HashMap<usize, ItemTransform>,
     editing: Option<usize>,
     relink: &mut Option<usize>,
 ) {
-    let mut images = images.iter().peekable();
-    let mut texts = texts.iter().peekable();
+    let (mut image, mut text, mut drawing) = (0, 0, 0);
     loop {
-        let next_image = images.peek().map(|row| row.item);
-        let next_text = texts.peek().map(|row| row.item);
-        match (next_image, next_text) {
-            (Some(image), Some(text)) if image < text => {
-                paint_image(ui, images.next().expect("peeked"), preview, relink);
+        let pick = [
+            images.get(image).map(|row| (row.item, 0_u8)),
+            texts.get(text).map(|row| (row.item, 1_u8)),
+            drawings.get(drawing).map(|row| (row.item, 2_u8)),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        let Some((_, kind)) = pick else {
+            break;
+        };
+        match kind {
+            0 => {
+                paint_image(ui, &images[image], preview, relink);
+                image += 1;
             }
-            (_, Some(_)) => {
-                let text = texts.next().expect("peeked");
-                super::text::paint_text(ui, text, editing);
+            1 => {
+                super::text::paint_text(ui, &texts[text], editing);
+                text += 1;
             }
-            (Some(_), None) => {
-                paint_image(ui, images.next().expect("peeked"), preview, relink);
+            _ => {
+                super::draw::paint_drawing(ui, &drawings[drawing]);
+                drawing += 1;
             }
-            (None, None) => break,
         }
     }
 }

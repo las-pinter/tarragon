@@ -1052,6 +1052,19 @@ Reason: the shared top bar keeps the search field in the middle of the Gallery
 workspace. A centered switch would move sideways every time the workspace
 changed, because the field only shows in Gallery.
 
+## Canvas tool bar
+
+Before: `design/redesign/canvas.html` draws the board tool bar as icon
+buttons: Select, Pan, Text, Pen, Arrow, Rectangle, and Eraser.
+
+After: the bar lists its tools as text labels and adds Sticky and Line (on N
+and L), in the
+order Select, Pan, Text, Sticky, Pen, Arrow, Line, Rect, Eraser. The size, ink,
+and width choices sit in a second bar above it.
+
+Reason: the app draws no icon set for the canvas, and labels need no assets.
+The bar adds Sticky (N) and Line (L); the page draws neither as a tool.
+
 ## Redesign deltas
 
 Before: `design/redesign/` draws the main window, the multi-selection, the
@@ -1066,6 +1079,8 @@ names a section holds its detail there.
   centered as the canvas page draws it. See "Workspace switch".
 - A canvas row shows its name only, and the save mark is a state-coloured dot
   before the text. See "Canvas list rows and save mark".
+- The canvas tool bar uses text labels and adds Sticky and Line. See "Canvas
+  tool bar".
 - Weights of 600 use Roboto Medium; egui cannot select a weight, and the
   bundled faces are Regular, Medium, and Bold. See "Dock chrome".
 - The text field focus ring is the light coral `#f0997b`, not `#e06540`.

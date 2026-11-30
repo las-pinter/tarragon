@@ -21,6 +21,7 @@ use crate::picker::Purpose;
 use crate::sidebar;
 
 mod actions;
+mod drawings;
 mod strip;
 mod texts;
 mod textures;
@@ -71,6 +72,7 @@ impl App {
         self.request_canvas_textures(ctx);
         self.publish_canvas_images();
         self.publish_canvas_texts();
+        self.publish_canvas_drawings();
         self.take_file_drops(ctx);
         self.save_canvas_due(ctx);
         if self.canvas_autosave.is_pending() {
@@ -117,6 +119,8 @@ impl App {
                     ink,
                     text,
                 } => self.apply_text(item, at, size, kind, ink, text),
+                CanvasEvent::AddDrawing { kind, at, size } => self.apply_drawing(at, size, kind),
+                CanvasEvent::Erase { item } => self.erase_drawing(item),
                 CanvasEvent::Action(action) => self.apply_selection_action(action),
                 CanvasEvent::Undo => self.undo_canvas(),
                 CanvasEvent::Redo => self.redo_canvas(),

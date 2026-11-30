@@ -24,11 +24,13 @@ use crate::tokens;
 pub(super) mod actions;
 pub(super) mod board;
 pub(super) mod crop;
+pub(super) mod draw;
 pub(super) mod gesture;
 pub(super) mod selection;
 pub(super) mod strip;
 pub(super) mod text;
 
+pub use draw::{CanvasDrawingRow, DrawingKind};
 pub use text::{CanvasTextRow, TextKind, Tool};
 
 /// The width of the canvas list, in points.
@@ -132,6 +134,20 @@ pub enum CanvasEvent {
     /// A move, resize, or rotate gesture finished; carries each item's new
     /// position, size, and rotation.
     TransformItems(Vec<ItemTransform>),
+    /// A drawing tool finished a stroke or a shape; the app stores it.
+    AddDrawing {
+        /// The drawing.
+        kind: tarragon_canvas::ItemKind,
+        /// The item's top-left corner in scene points.
+        at: [f32; 2],
+        /// The item's size in scene points.
+        size: [f32; 2],
+    },
+    /// The eraser removed the drawing at this document index.
+    Erase {
+        /// The document index of the item.
+        item: usize,
+    },
     /// The selection toolbar or a shortcut asked for an action.
     Action(SelectionAction),
     /// A text edit finished. `item` is none for a new text item.
@@ -283,6 +299,12 @@ pub struct CanvasView {
     keys_blocked: bool,
     /// The text items and notes the board paints.
     texts: Vec<CanvasTextRow>,
+    /// The drawings the board paints.
+    drawings: Vec<CanvasDrawingRow>,
+    /// The drawing a tool drag is building.
+    drawing: Option<draw::DrawingDrag>,
+    /// The width a new drawing takes, in scene points.
+    stroke_width: f32,
     /// The active tool.
     tool: Tool,
     /// The text editor, while one is open.
@@ -290,7 +312,7 @@ pub struct CanvasView {
     /// The size preset a new label takes.
     text_preset: tarragon_canvas::TextSize,
     /// The ink a new text item takes.
-    text_ink: egui::Color32,
+    ink: egui::Color32,
 }
 
 impl CanvasView {
@@ -323,10 +345,13 @@ impl CanvasView {
             notice: None,
             keys_blocked: false,
             texts: Vec::new(),
+            drawings: Vec::new(),
+            drawing: None,
+            stroke_width: draw::WIDTHS[0],
             tool: Tool::Select,
             editor: None,
             text_preset: tarragon_canvas::TextSize::M,
-            text_ink: tokens::CORAL_BRIGHT,
+            ink: tokens::CORAL_BRIGHT,
         }
     }
 
@@ -495,6 +520,11 @@ impl CanvasView {
         self.texts = texts;
     }
 
+    /// Replace the drawings the board paints.
+    pub fn set_drawings(&mut self, drawings: Vec<CanvasDrawingRow>) {
+        self.drawings = drawings;
+    }
+
     /// Replace the selected item indices.
     pub fn set_selection(&mut self, items: &[usize]) {
         self.selection = items.iter().copied().collect();
@@ -513,6 +543,7 @@ impl CanvasView {
         self.gesture = None;
         self.preview.clear();
         self.drag_select = None;
+        self.drawing = None;
         self.leave_crop();
         self.editor = None;
     }

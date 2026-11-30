@@ -608,6 +608,128 @@ fn a_refused_save_creates_no_canvas() {
 }
 
 #[test]
+fn a_drawing_add_is_one_undo_step() {
+    use crate::app::preview_tests::Rig;
+    use tarragon_canvas::{Ink, ItemKind};
+    use tarragon_ui::canvas::SaveState;
+
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.create_canvas(&rig.ctx);
+    rig.app.apply_drawing(
+        [10.0, 20.0],
+        [40.0, 10.0],
+        ItemKind::Stroke {
+            ink: Ink {
+                rgba: [224, 101, 64, 255],
+            },
+            width: 2.0,
+            points: vec![[10.0, 25.0], [50.0, 25.0]],
+        },
+    );
+    let len = |rig: &Rig| {
+        rig.app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .document
+            .canvas()
+            .items
+            .len()
+    };
+    assert_eq!(len(&rig), 1, "the stroke is stored");
+    assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);
+    rig.app.undo_canvas();
+    assert_eq!(len(&rig), 0, "one step removes the stroke");
+}
+
+#[test]
+fn a_drawing_add_refuses_another_kind() {
+    use crate::app::preview_tests::Rig;
+    use tarragon_canvas::{ImageSource, ItemKind};
+
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.create_canvas(&rig.ctx);
+    rig.app.apply_drawing(
+        [0.0, 0.0],
+        [10.0, 10.0],
+        ItemKind::Image {
+            source: ImageSource::Path {
+                path: "/refs/a.png".to_owned(),
+            },
+        },
+    );
+    assert_eq!(
+        rig.app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .document
+            .canvas()
+            .items
+            .len(),
+        0,
+        "only a drawing kind is stored"
+    );
+    assert!(
+        !rig.app.canvas_autosave.is_pending(),
+        "a refused add saves nothing"
+    );
+}
+
+#[test]
+fn the_eraser_removes_only_a_drawing() {
+    use crate::app::preview_tests::Rig;
+    use tarragon_canvas::{ImageSource, Ink, Item, ItemKind, Transform};
+
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.create_canvas(&rig.ctx);
+    {
+        let open = rig.app.canvas.as_mut().expect("the canvas opens");
+        open.document.edit(|canvas| {
+            canvas.items.push(Item {
+                transform: Transform::new([0.0, 0.0], [100.0, 80.0]),
+                locked: false,
+                kind: ItemKind::Image {
+                    source: ImageSource::Path {
+                        path: "/refs/a.png".to_owned(),
+                    },
+                },
+            });
+            canvas.items.push(Item {
+                transform: Transform::new([10.0, 10.0], [40.0, 10.0]),
+                locked: false,
+                kind: ItemKind::Rect {
+                    ink: Ink {
+                        rgba: [255, 255, 255, 255],
+                    },
+                    width: 2.0,
+                },
+            });
+        });
+    }
+    let len = |rig: &Rig| {
+        rig.app
+            .canvas
+            .as_ref()
+            .expect("the canvas opens")
+            .document
+            .canvas()
+            .items
+            .len()
+    };
+
+    rig.app.erase_drawing(0);
+    assert_eq!(len(&rig), 2, "an image is never erased");
+    rig.app.erase_drawing(9);
+    assert_eq!(len(&rig), 2, "a stale index erases nothing");
+
+    rig.app.erase_drawing(1);
+    assert_eq!(len(&rig), 1, "the drawing is removed");
+    rig.app.undo_canvas();
+    assert_eq!(len(&rig), 2, "one step restores it");
+}
+
+#[test]
 fn the_first_free_canvas_name_skips_taken_files() {
     let dir = TempDir::new();
     assert_eq!(next_canvas_name(&dir.0), "Canvas");

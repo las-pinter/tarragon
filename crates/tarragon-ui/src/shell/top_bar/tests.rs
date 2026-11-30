@@ -322,6 +322,93 @@ fn the_bar_sits_on_the_panel_fill_with_one_row() {
     assert_eq!(bar.min, Pos2::ZERO);
 }
 
+/// The painted colour and rect of the `label` text, from the last frame.
+fn text_look(output: &egui::FullOutput, label: &str) -> Option<(egui::Color32, egui::Rect)> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::epaint::Shape::Text(shape) if shape.galley.job.text == label => {
+                Some((shape.fallback_color, shape.visual_bounding_rect()))
+            }
+            _ => None,
+        })
+}
+
+/// The rect of the `label` text, from the last frame.
+fn text_rect(output: &egui::FullOutput, label: &str) -> egui::Rect {
+    text_look(output, label).map_or_else(|| panic!("{label} is not painted"), |(_, rect)| rect)
+}
+
+/// The colour baked into the `label` galley, from the last frame.
+fn text_ink(output: &egui::FullOutput, label: &str) -> Option<egui::Color32> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::epaint::Shape::Text(shape) if shape.galley.job.text == label => shape
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.color),
+            _ => None,
+        })
+}
+
+/// Whether a filled rect of `fill` sits under `rect`.
+fn lifted(output: &egui::FullOutput, fill: egui::Color32, rect: egui::Rect) -> bool {
+    output.shapes.iter().any(|clipped| match &clipped.shape {
+        egui::epaint::Shape::Rect(shape) => shape.fill == fill && shape.rect.contains_rect(rect),
+        _ => false,
+    })
+}
+
+#[test]
+fn the_workspace_tabs_light_up_under_the_pointer() {
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    draw(&ctx, &mut shell);
+    let output = ctx.run_ui(input(), |ui| shell.show(ui));
+    let canvases = text_rect(&output, "Canvases");
+    let gallery = text_rect(&output, "Gallery");
+    output.drop_without_applying_deltas();
+
+    // egui settles a hover over a few frames.
+    let mut look = None;
+    for _ in 0..3 {
+        let output = ctx.run_ui(screen(vec![Event::PointerMoved(canvases.center())]), |ui| {
+            shell.show(ui);
+        });
+        look = Some((
+            lifted(&output, tokens::SURFACE_HOVER, canvases),
+            lifted(&output, tokens::SURFACE_HIGHLIGHT, gallery),
+            text_ink(&output, "Canvases") == Some(tokens::TEXT_PRIMARY),
+        ));
+        output.drop_without_applying_deltas();
+    }
+    assert_eq!(
+        look,
+        Some((true, true, true)),
+        "the hovered tab lifts its surface and label, and the selected tab keeps its fill"
+    );
+}
+
+#[test]
+fn a_workspace_tab_click_switches_the_view() {
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    draw(&ctx, &mut shell);
+    let output = ctx.run_ui(input(), |ui| shell.show(ui));
+    let canvases = text_rect(&output, "Canvases").center();
+    output.drop_without_applying_deltas();
+
+    frame(&ctx, &mut shell, click(canvases));
+    assert_eq!(shell.workspace(), Workspace::Canvases);
+}
+
 /// The painted colour of the `File` label and whether a raised fill sits
 /// under it, after the pointer rests at `pointer`.
 fn file_menu_look(pointer: Option<Pos2>) -> (egui::Color32, bool) {
@@ -335,22 +422,8 @@ fn file_menu_look(pointer: Option<Pos2>) -> (egui::Color32, bool) {
     let mut look = None;
     for _ in 0..3 {
         let output = ctx.run_ui(screen(events()), |ui| shell.show(ui));
-        let label = output
-            .shapes
-            .iter()
-            .find_map(|clipped| match &clipped.shape {
-                egui::epaint::Shape::Text(shape) if shape.galley.job.text == "File" => {
-                    Some((shape.fallback_color, shape.visual_bounding_rect()))
-                }
-                _ => None,
-            });
-        let (color, rect) = label.expect("File is not painted");
-        let lit = output.shapes.iter().any(|clipped| match &clipped.shape {
-            egui::epaint::Shape::Rect(fill) => {
-                fill.fill == tokens::SURFACE_HIGHLIGHT && fill.rect.contains_rect(rect)
-            }
-            _ => false,
-        });
+        let (color, rect) = text_look(&output, "File").expect("File is not painted");
+        let lit = lifted(&output, tokens::SURFACE_HIGHLIGHT, rect);
         look = Some((color, lit));
         output.drop_without_applying_deltas();
     }
@@ -365,16 +438,7 @@ fn a_menu_button_lights_up_under_the_pointer() {
     let mut shell = Shell::new();
     draw(&ctx, &mut shell);
     let output = ctx.run_ui(input(), |ui| shell.show(ui));
-    let centre = output
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::epaint::Shape::Text(shape) if shape.galley.job.text == "File" => {
-                Some(shape.visual_bounding_rect().center())
-            }
-            _ => None,
-        })
-        .expect("File is not painted");
+    let centre = text_rect(&output, "File").center();
     output.drop_without_applying_deltas();
     assert_eq!(file_menu_look(Some(centre)), (tokens::TEXT_PRIMARY, true));
 }

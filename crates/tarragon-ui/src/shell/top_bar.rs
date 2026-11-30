@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use egui::epaint::{PathShape, PathStroke};
 use egui::{
-    Align, Button, Color32, CornerRadius, FontFamily, FontId, Frame, Galley, Id, Layout, Margin,
-    Popup, Pos2, RichText, Sense, TextEdit, Ui, Vec2, vec2,
+    Align, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Frame, Galley, Id, Layout,
+    Margin, Popup, Pos2, RichText, Sense, TextEdit, Ui, Vec2, vec2,
 };
 
 use super::prefs::MenuEvent;
@@ -312,24 +312,55 @@ fn workspace_switch(ui: &mut Ui, current: Workspace) -> Option<Workspace> {
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.horizontal_centered(|ui| {
+                // The rest is transparent here, unlike the `widgets` buttons:
+                // the switch sits on the bar's own fill.
                 for workspace in [Workspace::Gallery, Workspace::Canvases] {
                     let selected = workspace == current;
-                    let text = RichText::new(workspace.label())
-                        .size(tokens::SIZE_BODY)
-                        .color(if selected {
-                            tokens::TEXT_PRIMARY
-                        } else {
-                            tokens::TEXT_TERTIARY
-                        });
-                    let button = Button::new(text)
-                        .fill(if selected {
-                            tokens::SURFACE_HIGHLIGHT
-                        } else {
-                            Color32::TRANSPARENT
-                        })
-                        .corner_radius(CornerRadius::same(tokens::RADIUS_M))
-                        .min_size(vec2(0.0, 26.0));
-                    if ui.add(button).clicked() {
+                    let color = if selected {
+                        tokens::TEXT_PRIMARY
+                    } else {
+                        tokens::TEXT_TERTIARY
+                    };
+                    let mut galley = ui.painter().layout_no_wrap(
+                        workspace.label().to_owned(),
+                        FontId::proportional(tokens::SIZE_BODY),
+                        color,
+                    );
+                    let pad = ui.spacing().button_padding.x;
+                    let (rect, response) = ui.allocate_exact_size(
+                        vec2(galley.size().x + 2.0 * pad, 26.0),
+                        Sense::click(),
+                    );
+                    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::Button,
+                            ui.is_enabled(),
+                            selected,
+                            workspace.label(),
+                        )
+                    });
+                    let hovered = response.hovered() && !selected;
+                    let fill = if selected {
+                        tokens::SURFACE_HIGHLIGHT
+                    } else if hovered {
+                        tokens::SURFACE_HOVER
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let paint_color = if hovered { tokens::TEXT_PRIMARY } else { color };
+                    if hovered {
+                        galley = ui.painter().layout_no_wrap(
+                            workspace.label().to_owned(),
+                            FontId::proportional(tokens::SIZE_BODY),
+                            paint_color,
+                        );
+                    }
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::same(tokens::RADIUS_M), fill);
+                    ui.painter()
+                        .galley(rect.center() - galley.size() / 2.0, galley, paint_color);
+                    if response.clicked() {
                         picked = Some(workspace);
                     }
                 }

@@ -14,6 +14,8 @@ use egui::{
     Response, RichText, ScrollArea, Sense, Ui, vec2,
 };
 
+use tarragon_canvas::Crop;
+
 use self::board::BOARD_SIZE;
 use self::strip::STRIP_MIN_HEIGHT;
 use crate::theme::{panel_frame, points};
@@ -21,6 +23,7 @@ use crate::tokens;
 
 pub(super) mod actions;
 pub(super) mod board;
+pub(super) mod crop;
 pub(super) mod gesture;
 pub(super) mod selection;
 pub(super) mod strip;
@@ -116,6 +119,13 @@ pub enum CanvasEvent {
     ClearSelection,
     /// A selection rectangle finished; carries the covered document indices.
     SelectRect(Vec<usize>),
+    /// A crop drag finished on this item.
+    Crop {
+        /// The document index of the item.
+        item: usize,
+        /// The crop window in fractions of the item's frame.
+        crop: Crop,
+    },
     /// A move, resize, or rotate gesture finished; carries each item's new
     /// position, size, and rotation.
     TransformItems(Vec<ItemTransform>),
@@ -243,6 +253,10 @@ pub struct CanvasView {
     drag_select: Option<([f32; 2], [f32; 2])>,
     /// The move, resize, or rotate gesture in progress, if any.
     gesture: Option<gesture::Gesture>,
+    /// The item in crop mode, if any.
+    crop: Option<usize>,
+    /// The crop drag in the item's unit square, while one runs.
+    crop_drag: Option<([f32; 2], [f32; 2])>,
     /// The preview transforms of the gesture's items, keyed by item index.
     preview: HashMap<usize, ItemTransform>,
     /// A line the workspace shows under the canvas list, or none.
@@ -275,6 +289,8 @@ impl CanvasView {
             selection: HashSet::new(),
             drag_select: None,
             gesture: None,
+            crop: None,
+            crop_drag: None,
             preview: HashMap::new(),
             notice: None,
             keys_blocked: false,
@@ -453,9 +469,23 @@ impl CanvasView {
         self.keys_blocked = blocked;
     }
 
-    /// Drop any gesture, preview, or rubber band, so a canvas switch leaves
-    /// none behind.
+    /// Drop any gesture, preview, rubber band, or crop mode, so a canvas
+    /// switch leaves none behind.
     pub fn reset_gesture(&mut self) {
+        self.gesture = None;
+        self.preview.clear();
+        self.drag_select = None;
+        self.leave_crop();
+    }
+
+    /// Enter crop mode on an image item.
+    ///
+    /// Any half-started gesture, preview, or rubber band drops first: the
+    /// press before a double-click may already have started one, and crop
+    /// mode owns the pointer from here.
+    pub(super) fn enter_crop(&mut self, item: usize) {
+        self.crop = Some(item);
+        self.crop_drag = None;
         self.gesture = None;
         self.preview.clear();
         self.drag_select = None;

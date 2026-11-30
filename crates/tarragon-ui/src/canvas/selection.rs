@@ -57,6 +57,10 @@ impl CanvasView {
                 input.key_down(Key::Space),
             )
         });
+        if self.crop.is_some() {
+            // Crop mode owns the pointer; the crop module reads it.
+            return;
+        }
         if space {
             // Space+drag pans; drop any band or gesture so the pan changes
             // nothing.
@@ -157,7 +161,7 @@ impl CanvasView {
     }
 
     /// The single selected image when it is unlocked, so it can resize or turn.
-    fn single_unlocked(&self) -> Option<&CanvasImageRow> {
+    pub(super) fn single_unlocked(&self) -> Option<&CanvasImageRow> {
         if self.selection.len() != 1 {
             return None;
         }
@@ -218,7 +222,7 @@ impl CanvasView {
     }
 
     /// The topmost item whose turned frame holds `point`, in scene points.
-    fn item_at(&self, point: [f32; 2]) -> Option<usize> {
+    pub(super) fn item_at(&self, point: [f32; 2]) -> Option<usize> {
         self.images
             .iter()
             .rev()
@@ -253,6 +257,10 @@ impl CanvasView {
     /// selection rectangle above the board, at a constant screen size.
     pub(super) fn paint_selection(&self, ui: &Ui, area: Rect) {
         if self.selection.is_empty() && self.drag_select.is_none() {
+            return;
+        }
+        if self.crop.is_some() {
+            // Crop mode shows only its own chrome.
             return;
         }
         let layer = LayerId::new(Order::Foreground, Id::new("tarragon-canvas-selection"));
@@ -364,7 +372,7 @@ fn row_model(row: &CanvasImageRow) -> Transform {
 }
 
 /// Whether `point`, in scene points, falls inside the item's turned frame.
-fn row_contains(row: &CanvasImageRow, point: [f32; 2]) -> bool {
+pub(super) fn row_contains(row: &CanvasImageRow, point: [f32; 2]) -> bool {
     row_model(row).contains(point)
 }
 

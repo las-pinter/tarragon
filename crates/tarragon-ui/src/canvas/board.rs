@@ -96,8 +96,10 @@ impl CanvasView {
         self.minimap(ui, area);
         self.zoom_bar(ui, area);
         self.finish_strip_drag(ui);
+        self.crop_input(ui, &response);
         self.selection_input(ui, &response);
         self.paint_selection(ui, area);
+        self.paint_crop(ui, area);
         self.actions(ui, area);
     }
 

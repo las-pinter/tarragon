@@ -12,6 +12,16 @@ mod paint;
 use geometry::{corners_bounds, drawing_hit, gap, points_bounds, smooth_stroke};
 pub(super) use paint::{paint_drag, paint_drawing};
 
+/// The arrow head length as a multiple of the stroke width.
+const HEAD_SCALE: f32 = 4.0;
+/// The shortest arrow head, in scene points.
+const HEAD_MIN: f32 = 10.0;
+
+/// The length an arrow head reaches back from its tip.
+fn head_length(width: f32) -> f32 {
+    (width * HEAD_SCALE).max(HEAD_MIN)
+}
+
 /// One drawing item the board paints, in scene points.
 #[derive(Clone)]
 pub struct CanvasDrawingRow {
@@ -38,8 +48,12 @@ impl CanvasDrawingRow {
             }
             DrawingKind::Arrow {
                 from, to, width, ..
-            }
-            | DrawingKind::Line {
+            } => (
+                Rect::from_two_pos(pos2(from[0], from[1]), pos2(to[0], to[1]))
+                    .expand(head_length(*width)),
+                *width,
+            ),
+            DrawingKind::Line {
                 from, to, width, ..
             } => (
                 Rect::from_two_pos(pos2(from[0], from[1]), pos2(to[0], to[1])),

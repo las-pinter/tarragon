@@ -4,10 +4,6 @@ use egui::{Color32, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec
 
 use super::{CanvasDrawingRow, DrawingDrag, DrawingKind, Tool};
 
-/// The arrow head length as a multiple of the stroke width.
-const HEAD_SCALE: f32 = 4.0;
-/// The shortest arrow head, in scene points.
-const HEAD_MIN: f32 = 10.0;
 /// The half-angle of the arrow head, in radians.
 const HEAD_TURN: f32 = 0.45;
 
@@ -99,7 +95,7 @@ fn paint_arrow(ui: &Ui, from: [f32; 2], to: [f32; 2], ink: Color32, width: f32) 
     if direction.length() <= f32::EPSILON {
         return;
     }
-    let head_length = (width * HEAD_SCALE).max(HEAD_MIN);
+    let head_length = super::head_length(width);
     let direction = direction.normalized();
     let rotate = |turn: f32| -> Vec2 {
         let (sin, cos) = turn.sin_cos();

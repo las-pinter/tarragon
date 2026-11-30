@@ -562,6 +562,48 @@ fn a_failed_save_keeps_the_open_canvas_on_a_switch() {
 }
 
 #[test]
+fn a_canvas_switch_publishes_the_new_canvas() {
+    use crate::app::preview_tests::Rig;
+
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.create_canvas(&rig.ctx);
+    assert!(
+        rig.app.publish_canvas_items(),
+        "the first canvas publishes its rows"
+    );
+    assert!(
+        !rig.app.publish_canvas_items(),
+        "a frame without an edit publishes nothing"
+    );
+
+    let second = rig.app.canvas_store.create("Second").expect("create");
+    assert!(rig.app.open_canvas(&rig.ctx, &second));
+    assert!(
+        rig.app.publish_canvas_items(),
+        "a switch publishes even when the new canvas sits at the same revision"
+    );
+}
+
+#[test]
+fn a_failed_open_clears_the_item_rows() {
+    use crate::app::preview_tests::Rig;
+
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.create_canvas(&rig.ctx);
+    assert!(
+        rig.app.publish_canvas_items(),
+        "the canvas publishes its rows"
+    );
+
+    let missing = rig.app.canvas_store.root().join("Gone.tcanvas");
+    assert!(!rig.app.open_canvas(&rig.ctx, &missing), "the open fails");
+    assert!(
+        !rig.app.publish_canvas_items(),
+        "the failed open cleared the rows and settled the gate"
+    );
+}
+
+#[test]
 fn a_refused_save_creates_no_canvas() {
     use crate::app::preview_tests::Rig;
     use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};

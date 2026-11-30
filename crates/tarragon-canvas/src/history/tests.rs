@@ -67,6 +67,20 @@ fn a_new_edit_after_undo_clears_redo() {
 }
 
 #[test]
+fn the_revision_moves_one_per_applied_change() {
+    let mut doc = Document::new(Canvas::default());
+    assert_eq!(doc.revision(), 0, "a fresh document");
+    assert!(!doc.undo() && !doc.redo());
+    assert_eq!(doc.revision(), 0, "a refused undo or redo moves nothing");
+    doc.edit(|canvas| push(canvas, "a"));
+    assert_eq!(doc.revision(), 1, "an edit");
+    assert!(doc.undo());
+    assert_eq!(doc.revision(), 2, "an undo");
+    assert!(doc.redo());
+    assert_eq!(doc.revision(), 3, "a redo");
+}
+
+#[test]
 fn undo_then_redo_restores_the_same_canvas() {
     let mut doc = Document::new(Canvas::default());
     doc.edit(|canvas| push(canvas, "a"));

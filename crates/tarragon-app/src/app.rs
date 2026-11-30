@@ -148,6 +148,10 @@ pub struct App {
     canvas_budget: TextureBudget<PathBuf>,
     /// The autosave timer for the open canvas.
     canvas_autosave: Autosave,
+    /// The document revision the text and drawing rows were built from, or
+    /// none when no canvas is open or the open document's rows have not been
+    /// rebuilt yet.
+    canvas_revision: Option<u64>,
     /// The pipeline generation the canvas requests were made under.
     canvas_generation: u64,
     /// The strip's folder and file list.
@@ -264,6 +268,7 @@ impl App {
             canvas_failed: HashMap::new(),
             canvas_budget: TextureBudget::new(CANVAS_BUDGET_BYTES),
             canvas_autosave: Autosave::new(),
+            canvas_revision: None,
             canvas_generation,
             canvas_strip,
             canvas_relink: None,

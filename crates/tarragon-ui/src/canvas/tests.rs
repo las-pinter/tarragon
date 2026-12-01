@@ -446,7 +446,7 @@ fn ctrl_one_shows_one_to_one_and_ctrl_zero_fits_the_board() {
 
 #[test]
 fn fit_frames_the_items_away_from_the_origin() {
-    use crate::canvas::selection::corners_of;
+    use crate::canvas::geometry::corners_of;
 
     let ctx = crate::test_support::context();
     let mut view = CanvasView::new();

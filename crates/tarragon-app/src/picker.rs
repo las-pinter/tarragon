@@ -38,6 +38,28 @@ pub enum Purpose {
     CanvasExport,
 }
 
+/// The dialog a purpose opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// A folder pick.
+    Folder,
+    /// A file pick.
+    File,
+    /// A save dialog with a suggested name.
+    Save,
+}
+
+impl Purpose {
+    /// The dialog this purpose opens.
+    fn kind(self) -> Kind {
+        match self {
+            Self::CanvasRelink => Kind::File,
+            Self::CanvasExport => Kind::Save,
+            Self::OpenFolder | Self::CacheDir | Self::CanvasStrip => Kind::Folder,
+        }
+    }
+}
+
 /// Something that asks the user for a folder or a file and waits for the
 /// answer.
 pub trait Dialog: Send + 'static {
@@ -172,10 +194,14 @@ impl Picker {
         }
     }
 
-    /// Opens a dialog for `purpose` at `start`. Returns false, and starts
-    /// nothing, while an earlier dialog has no answer yet.
+    /// Opens a folder or file dialog for `purpose` at `start`. Returns false,
+    /// and starts nothing, while an earlier dialog has no answer yet. A save
+    /// purpose opens nothing here; [`Picker::ask_save`] carries its name.
     pub fn ask(&mut self, purpose: Purpose, start: Option<PathBuf>) -> bool {
-        self.start(purpose, start, None)
+        match purpose.kind() {
+            Kind::Save => false,
+            kind => self.start(purpose, kind, start, None),
+        }
     }
 
     /// Opens a save dialog for `purpose` at `start`, suggesting `file_name`.
@@ -187,20 +213,20 @@ impl Picker {
         start: Option<PathBuf>,
         file_name: String,
     ) -> bool {
-        self.start(purpose, start, Some(file_name))
+        self.start(purpose, Kind::Save, start, Some(file_name))
     }
 
-    /// Opens the dialog `save_name` selects, or the picker for the purpose.
+    /// Opens the dialog `kind` names, carrying the purpose and the answer.
     fn start(
         &mut self,
         purpose: Purpose,
+        kind: Kind,
         start: Option<PathBuf>,
         save_name: Option<String>,
     ) -> bool {
         if self.pending.is_some() {
             return false;
         }
-        let file = purpose == Purpose::CanvasRelink;
         let (tx, rx) = mpsc::channel();
         let dialog = Arc::clone(&self.dialog);
         let repaint = Arc::clone(&self.repaint);
@@ -208,10 +234,12 @@ impl Picker {
             .name("tarragon-picker".into())
             .spawn(move || {
                 let dialog = dialog.lock().unwrap_or_else(PoisonError::into_inner);
-                let answer = match save_name {
-                    Some(save_name) => dialog.save_file(start.as_deref(), &save_name),
-                    None if file => dialog.pick_file(start.as_deref()),
-                    None => dialog.pick(start.as_deref()),
+                let answer = match kind {
+                    Kind::Save => {
+                        dialog.save_file(start.as_deref(), save_name.as_deref().unwrap_or_default())
+                    }
+                    Kind::File => dialog.pick_file(start.as_deref()),
+                    Kind::Folder => dialog.pick(start.as_deref()),
                 };
                 // The picker may be gone by now; a lost answer is fine.
                 let _ = tx.send(answer);

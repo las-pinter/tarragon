@@ -1,32 +1,45 @@
 //! Writing an export: the PNG goes through a temp file and a rename, so a
-//! failed write leaves the chosen path as it was.
+//! failed write leaves the chosen path as it was. The image is opaque, so the
+//! file holds RGB and no alpha channel.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use image::RgbaImage;
 
+use super::Failure;
+
 /// The prefix of an export's temp file.
 const TEMP_PREFIX: &str = ".tarragon-export-";
 
 /// Write the image as a PNG through a temp file and a rename.
-pub(crate) fn save(image: &RgbaImage, destination: &Path) -> Result<(), String> {
+pub(crate) fn save(image: &RgbaImage, destination: &Path) -> Result<(), Failure> {
     let temp = temp_path(destination);
     let (width, height) = image.dimensions();
+    let rgb: Vec<u8> = image
+        .pixels()
+        .flat_map(|pixel| [pixel.0[0], pixel.0[1], pixel.0[2]])
+        .collect();
     if let Err(error) = image::save_buffer_with_format(
         &temp,
-        image.as_raw(),
+        &rgb,
         width,
         height,
-        image::ExtendedColorType::Rgba8,
+        image::ExtendedColorType::Rgb8,
         image::ImageFormat::Png,
     ) {
         let _ = std::fs::remove_file(&temp);
-        return Err(error.to_string());
+        return Err(Failure {
+            destination: destination.to_path_buf(),
+            reason: error.to_string(),
+        });
     }
     if let Err(error) = std::fs::rename(&temp, destination) {
         let _ = std::fs::remove_file(&temp);
-        return Err(error.to_string());
+        return Err(Failure {
+            destination: destination.to_path_buf(),
+            reason: error.to_string(),
+        });
     }
     Ok(())
 }

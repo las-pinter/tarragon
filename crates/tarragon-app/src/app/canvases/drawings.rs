@@ -1,8 +1,8 @@
 //! Canvas drawings: the rows the board paints, and the edits the app records.
 
-use eframe::egui::{Color32, Rect, pos2, vec2};
-use tarragon_canvas::{Ink, Item, ItemKind, Transform};
-use tarragon_ui::canvas::{CanvasDrawingRow, DrawingKind};
+use eframe::egui::{Rect, pos2, vec2};
+use tarragon_canvas::{Item, ItemKind, Transform};
+use tarragon_ui::canvas::{CanvasDrawingRow, DrawingKind, ink_color};
 
 use super::App;
 
@@ -17,7 +17,7 @@ impl App {
         for (index, item) in open.document.canvas().items.iter().enumerate() {
             let kind = match &item.kind {
                 ItemKind::Stroke { ink, width, points } => DrawingKind::Stroke {
-                    ink: colour(*ink),
+                    ink: ink_color(*ink),
                     width: *width,
                     points: points.clone(),
                 },
@@ -27,7 +27,7 @@ impl App {
                     from,
                     to,
                 } => DrawingKind::Arrow {
-                    ink: colour(*ink),
+                    ink: ink_color(*ink),
                     width: *width,
                     from: *from,
                     to: *to,
@@ -38,7 +38,7 @@ impl App {
                     from,
                     to,
                 } => DrawingKind::Line {
-                    ink: colour(*ink),
+                    ink: ink_color(*ink),
                     width: *width,
                     from: *from,
                     to: *to,
@@ -47,7 +47,7 @@ impl App {
                     let [x, y] = item.transform.pos;
                     let [w, h] = item.transform.size;
                     DrawingKind::Rect {
-                        ink: colour(*ink),
+                        ink: ink_color(*ink),
                         width: *width,
                         rect: Rect::from_min_size(pos2(x, y), vec2(w, h)),
                     }
@@ -115,10 +115,4 @@ impl App {
         self.canvas_selection.clear();
         self.mark_canvas_edit();
     }
-}
-
-/// A drawing colour as a view colour.
-fn colour(ink: Ink) -> Color32 {
-    let [red, green, blue, alpha] = ink.rgba;
-    Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }

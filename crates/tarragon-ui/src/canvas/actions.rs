@@ -204,7 +204,7 @@ impl CanvasView {
                 continue;
             }
             let (rect, rotation) = self.frame_of(row);
-            for corner in super::selection::corners_of(rect, rotation) {
+            for corner in super::geometry::corners_of(rect, rotation) {
                 let point = self.scene_to_screen(corner);
                 let dot = Rect::from_center_size(point, egui::Vec2::ZERO);
                 bounds = Some(bounds.map_or(dot, |bounds| bounds.union(dot)));

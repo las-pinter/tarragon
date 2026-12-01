@@ -459,6 +459,35 @@ fn the_canvases_bar_paints_the_export_button_and_the_gallery_does_not() {
 }
 
 #[test]
+fn the_export_button_takes_the_designs_raised_look_and_height() {
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    shell.set_workspace(Workspace::Canvases);
+    draw(&ctx, &mut shell);
+    let output = ctx.run_ui(input(), |ui| shell.show(ui));
+    let text = text_rect(&output, "Export PNG");
+    let button = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::epaint::Shape::Rect(shape)
+                if shape.fill == tokens::SURFACE_HOVER && shape.rect.contains_rect(text) =>
+            {
+                Some(shape.rect)
+            }
+            _ => None,
+        })
+        .expect("the export button has the raised fill at rest");
+    assert!(
+        (button.height() - EXPORT_BUTTON_HEIGHT).abs() <= 0.5,
+        "the export button stands {} points, not {EXPORT_BUTTON_HEIGHT}",
+        button.height()
+    );
+    output.drop_without_applying_deltas();
+}
+
+#[test]
 fn the_export_menu_reports_the_chosen_scale() {
     use crate::shell::CanvasExportScale;
 

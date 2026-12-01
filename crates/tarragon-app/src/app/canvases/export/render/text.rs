@@ -2,19 +2,14 @@
 //! paint their glyphs from the egui font atlas, so the export matches the
 //! board's text.
 
-#![allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_precision_loss,
-    clippy::cast_sign_loss
-)]
-
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Context, FontId, Pos2, Rect, pos2, vec2};
 use image::RgbaImage;
 use tarragon_ui::canvas::{STICKY_PAD, STICKY_POINTS};
 
-use super::{Scene, SceneItem, blend, pixel_range, pixel_rect};
+use super::raster::{blend, pixel_range, pixel_rect};
+use super::{Scene, SceneItem};
 
 /// One laid-out text block, ready to paint.
 pub(super) struct TextDraw {
@@ -74,6 +69,7 @@ pub(super) fn paint(image: &mut RgbaImage, text: &TextDraw, atlas: &egui::ColorI
 }
 
 /// Paint one triangle of text, sampling the atlas by its texel UVs.
+#[expect(clippy::cast_precision_loss, reason = "pixel indices as centres")]
 fn paint_triangle(
     image: &mut RgbaImage,
     triangle: &[(Pos2, Pos2, Color32)],
@@ -126,6 +122,11 @@ fn paint_triangle(
 }
 
 /// The coverage the atlas holds at a texel UV.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "atlas texel indices"
+)]
 fn atlas_coverage(atlas: &egui::ColorImage, uv: Pos2) -> f32 {
     let x = uv.x.floor();
     let y = uv.y.floor();
@@ -142,6 +143,11 @@ fn atlas_coverage(atlas: &egui::ColorImage, uv: Pos2) -> f32 {
 }
 
 /// Blend a premultiplied colour weighted by the three barycentric weights.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "channel values clamped to bytes"
+)]
 fn mix_color(a: Color32, b: Color32, c: Color32, weights: [f32; 3]) -> Color32 {
     let channel = |a: u8, b: u8, c: u8| {
         (f32::from(a) * weights[0] + f32::from(b) * weights[1] + f32::from(c) * weights[2])

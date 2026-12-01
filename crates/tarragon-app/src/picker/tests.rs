@@ -146,6 +146,14 @@ fn a_dialog_that_dies_answers_none() {
 }
 
 #[test]
+fn ask_opens_nothing_for_a_save_purpose() {
+    let (mut picker, calls, _release, _repaint) = fake_picker(None);
+    assert!(!picker.ask(Purpose::CanvasExport, None));
+    assert_eq!(picker.poll(), None);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
 fn the_fake_file_value_answers_a_relink_pick() {
     let path = PathBuf::from("/fake/found.png");
     let mut picker = Picker::from_env_value(None, Some(path.clone().into_os_string()), None, || {});

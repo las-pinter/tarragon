@@ -1,9 +1,9 @@
 //! Canvas text items and sticky notes: the rows the board paints, and the
 //! edit the app records.
 
-use eframe::egui::{Color32, Rect, pos2, vec2};
+use eframe::egui::{Rect, pos2, vec2};
 use tarragon_canvas::{Ink, Item, ItemKind, Transform};
-use tarragon_ui::canvas::{CanvasTextRow, TextKind};
+use tarragon_ui::canvas::{CanvasTextRow, TextKind, ink_color};
 
 use super::App;
 
@@ -23,13 +23,12 @@ impl App {
             };
             let [pos_x, pos_y] = item.transform.pos;
             let [width, height] = item.transform.size;
-            let [red, green, blue, alpha] = ink.rgba;
             rows.push(CanvasTextRow {
                 item: index,
                 rect: Rect::from_min_size(pos2(pos_x, pos_y), vec2(width, height)),
                 text: text.clone(),
                 kind,
-                ink: Color32::from_rgba_unmultiplied(red, green, blue, alpha),
+                ink: ink_color(*ink),
             });
         }
         self.shell.canvas_mut().set_texts(rows);

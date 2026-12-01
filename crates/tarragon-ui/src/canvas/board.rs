@@ -59,7 +59,7 @@ impl CanvasView {
             .drawing
             .as_ref()
             .map(|drag| (self.tool, drag, self.ink, self.stroke_width));
-        let mut relink = None;
+        let mut repair = None;
         let mut content = Rect::NOTHING;
         let response = scene
             .show(ui, &mut self.scene, |ui| {
@@ -77,7 +77,7 @@ impl CanvasView {
                     },
                     preview,
                     editing,
-                    &mut relink,
+                    &mut repair,
                 );
                 if let Some((tool, drag, ink, width)) = drag {
                     super::draw::paint_drag(ui, tool, drag, ink, width);
@@ -85,8 +85,12 @@ impl CanvasView {
             })
             .response;
         self.items_frame = content;
-        if let Some(item) = relink {
-            self.events.push(super::CanvasEvent::Relink(item));
+        if let Some(repair) = repair {
+            let event = match repair {
+                Repair::Relink(item) => super::CanvasEvent::Relink(item),
+                Repair::Retry(item) => super::CanvasEvent::Retry(item),
+            };
+            self.events.push(event);
         }
 
         // A scene whose aspect differs from the area letterboxes, which would
@@ -196,6 +200,15 @@ fn turned_bounds(rect: Rect, rotation: f32) -> Rect {
     Rect::from_points(&corners)
 }
 
+/// The repair a placeholder's button asks for.
+#[derive(Clone, Copy)]
+enum Repair {
+    /// Point a missing local image at a file.
+    Relink(usize),
+    /// Download a failed URL image again.
+    Retry(usize),
+}
+
 /// The rows one paint pass walks and the scene it culls against.
 #[derive(Clone, Copy)]
 struct PaintRows<'a> {
@@ -213,7 +226,7 @@ fn paint_items(
     rows: PaintRows<'_>,
     preview: &HashMap<usize, ItemTransform>,
     editing: Option<usize>,
-    relink: &mut Option<usize>,
+    repair: &mut Option<Repair>,
 ) -> Rect {
     let PaintRows {
         images,
@@ -243,7 +256,7 @@ fn paint_items(
                     .get(&row.item)
                     .map_or(row.rect, |transform| ItemTransform::frame(transform).0);
                 if reaches(frame, visible) {
-                    paint_image(ui, row, preview, relink);
+                    paint_image(ui, row, preview, repair);
                 }
                 image += 1;
             }
@@ -283,16 +296,19 @@ fn reaches(frame: Rect, visible: Rect) -> bool {
 /// memory; an item whose texture has not arrived shows its frame, turned with
 /// the item. A gesture's preview transform replaces an item's stored frame
 /// while it drags.
+///
+/// The placeholder names its state: a missing file offers Relink, a failed
+/// URL offers Retry, and a URL that still downloads says so.
 fn paint_image(
     ui: &mut Ui,
     image: &CanvasImageRow,
     preview: &HashMap<usize, ItemTransform>,
-    relink: &mut Option<usize>,
+    repair: &mut Option<Repair>,
 ) {
     let (rect, rotation) = preview
         .get(&image.item)
         .map_or((image.rect, image.rotation), ItemTransform::frame);
-    let texture = if image.missing {
+    let texture = if image.status == super::RowStatus::Missing {
         None
     } else {
         image.texture.as_ref()
@@ -307,12 +323,18 @@ fn paint_image(
         )
         .with_angle(rotation);
         ui.painter().add(frame);
-        if image.missing || image.failed {
-            let label = if image.missing {
-                "Missing"
-            } else {
-                "Can't load"
-            };
+        // A URL's stored file can come back, so its placeholder offers a
+        // download; a local file needs a new path.
+        let retry = image.url.is_some();
+        let (label, button) = match image.status {
+            super::RowStatus::Missing => ("Missing", Some(if retry { "Retry" } else { "Relink" })),
+            super::RowStatus::Failed => {
+                ("Can't load", Some(if retry { "Retry" } else { "Relink" }))
+            }
+            super::RowStatus::Pending => ("Loading…", None),
+            super::RowStatus::Ready => ("", None),
+        };
+        if !label.is_empty() {
             ui.painter().text(
                 rect.center(),
                 Align2::CENTER_CENTER,
@@ -320,11 +342,18 @@ fn paint_image(
                 FontId::proportional(tokens::SIZE_BODY),
                 tokens::TEXT_SECONDARY,
             );
+        }
+        if let Some(button_label) = button {
             let size = vec2(96.0, 30.0);
             let at = rect.center() + vec2(0.0, 30.0);
-            let button = egui::Button::new(egui::RichText::new("Relink").size(tokens::SIZE_BODY));
+            let button =
+                egui::Button::new(egui::RichText::new(button_label).size(tokens::SIZE_BODY));
             if ui.put(Rect::from_center_size(at, size), button).clicked() {
-                *relink = Some(image.item);
+                *repair = Some(if image.url.is_some() {
+                    Repair::Retry(image.item)
+                } else {
+                    Repair::Relink(image.item)
+                });
             }
         }
         return;

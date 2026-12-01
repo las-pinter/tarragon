@@ -59,6 +59,16 @@ winit = { version = "=0.30.13", default-features = false }
 # Wayland feature talks to compositors with the data-control protocol and
 # falls back to X11 elsewhere.
 arboard = { version = "=3.7.0", default-features = false, features = ["wayland-data-control"] }
+# URL images download over HTTPS with ureq. Default features are off so the
+# bundled Mozilla roots (`webpki-roots`, a CDLA license) stay out; the platform
+# verifier checks certificates through the operating system instead.
+# `rustls-no-provider` supplies rustls without its root bundle, and `_ring` is
+# ureq's own switch for the ring crypto provider it needs to run rustls.
+ureq = { version = "=3.5.2", default-features = false, features = [
+    "rustls-no-provider",
+    "_ring",
+    "platform-verifier",
+] }
 # rayon handles CPU-bound work. The grid example caps its pool at four threads.
 rayon = "1.11"
 # The render pipeline sends results from worker threads to the UI over a

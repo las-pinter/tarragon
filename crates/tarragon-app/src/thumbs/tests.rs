@@ -383,6 +383,7 @@ fn a_higher_tier_canvas_result_still_feeds_the_gallery_a_320_image() {
 
     let canvas = canvas.expect("a canvas result");
     assert_eq!(canvas.tier, Tier::Preview1024);
+    assert_eq!(canvas.dimensions, Some((64, 48)));
     assert_eq!(canvas.image.expect("the tier image").dimensions(), (8, 6));
     assert_eq!(feed.tier, Tier::Thumb320);
     assert!(feed.tier_image.is_none());
@@ -416,12 +417,13 @@ fn a_320_canvas_result_reaches_both_sinks() {
         outcome: Ok(RgbaImage::new(4, 4)),
         tier: Tier::Thumb320,
         tier_image: None,
-        dimensions: None,
+        dimensions: Some((7, 5)),
     };
 
     let (canvas, feed) = route(result, true);
 
     let canvas = canvas.expect("a canvas result");
+    assert_eq!(canvas.dimensions, Some((7, 5)));
     assert_eq!(canvas.image.expect("the image").dimensions(), (4, 4));
     assert!(feed.outcome.is_ok());
 }

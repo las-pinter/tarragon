@@ -9,6 +9,7 @@ use super::*;
 #[derive(Default)]
 struct Memory {
     files: Arc<Mutex<Vec<PathBuf>>>,
+    text: Arc<Mutex<Option<String>>>,
 }
 
 impl Backend for Memory {
@@ -22,6 +23,27 @@ impl Backend for Memory {
 
     fn files(&mut self) -> Result<Vec<PathBuf>, ClipboardError> {
         Ok(self.files.lock().expect("lock").clone())
+    }
+
+    fn text(&mut self) -> Result<Option<String>, ClipboardError> {
+        Ok(self.text.lock().expect("lock").clone())
+    }
+}
+
+/// A clipboard that holds one text and no files.
+struct Text(Option<String>);
+
+impl Backend for Text {
+    fn set_files(&mut self, _paths: &[PathBuf]) -> Result<(), ClipboardError> {
+        Err(ClipboardError::NothingToCopy)
+    }
+
+    fn files(&mut self) -> Result<Vec<PathBuf>, ClipboardError> {
+        Ok(Vec::new())
+    }
+
+    fn text(&mut self) -> Result<Option<String>, ClipboardError> {
+        Ok(self.0.clone())
     }
 }
 
@@ -41,6 +63,11 @@ impl Backend for Failing {
         std::thread::sleep(self.delay);
         Err(self.error.clone())
     }
+
+    fn text(&mut self) -> Result<Option<String>, ClipboardError> {
+        std::thread::sleep(self.delay);
+        Err(self.error.clone())
+    }
 }
 
 fn copy(service: &Service, paths: &[PathBuf], timeout: Duration) -> Result<(), ClipboardError> {
@@ -56,6 +83,10 @@ fn read(service: &Service, timeout: Duration) -> Result<Vec<PathBuf>, ClipboardE
     send_and_wait(&service.requests(), Request::Read, timeout)
 }
 
+fn read_text(service: &Service, timeout: Duration) -> Result<Option<String>, ClipboardError> {
+    send_and_wait(&service.requests(), Request::ReadText, timeout)
+}
+
 const WAIT: Duration = Duration::from_secs(5);
 
 #[test]
@@ -67,6 +98,24 @@ fn a_copied_list_reads_back_through_the_thread() {
     let paths = vec![PathBuf::from("/pics/a.png"), PathBuf::from("/pics/b c.psd")];
     copy(&service, &paths, WAIT).expect("copy");
     assert_eq!(read(&service, WAIT).expect("read"), paths);
+    service.stop(WAIT);
+}
+
+#[test]
+fn a_link_reads_back_as_text_through_the_thread() {
+    let url = "https://example.com/a.png".to_owned();
+    let service = Service::start(Box::new(move || {
+        Ok(Box::new(Text(Some(url.clone()))) as Box<dyn Backend>)
+    }))
+    .expect("start");
+    assert_eq!(
+        read_text(&service, WAIT),
+        Ok(Some("https://example.com/a.png".to_owned()))
+    );
+    assert_eq!(
+        read_text(&service, WAIT),
+        Ok(Some("https://example.com/a.png".to_owned()))
+    );
     service.stop(WAIT);
 }
 
@@ -150,6 +199,9 @@ fn stop_drops_the_backend_and_ends_the_thread() {
         }
         fn files(&mut self) -> Result<Vec<PathBuf>, ClipboardError> {
             Ok(Vec::new())
+        }
+        fn text(&mut self) -> Result<Option<String>, ClipboardError> {
+            Ok(None)
         }
     }
     impl Drop for Dropped {

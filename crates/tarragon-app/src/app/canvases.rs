@@ -22,6 +22,7 @@ use crate::sidebar;
 
 mod actions;
 mod drawings;
+mod links;
 mod strip;
 mod texts;
 mod textures;
@@ -69,6 +70,10 @@ impl App {
             self.sync_canvas_strip(ctx);
         }
         self.take_canvas_results(ctx);
+        self.take_canvas_link_results(ctx);
+        if workspace == Workspace::Canvases {
+            self.request_canvas_links(ctx);
+        }
         self.request_canvas_textures(ctx);
         // The Gallery draws no board, and the view's rows persist across the
         // switch, so only the Canvases workspace rebuilds them.
@@ -128,6 +133,8 @@ impl App {
                 }
                 CanvasEvent::FollowGallery => self.set_strip_folder(None),
                 CanvasEvent::Relink(item) => self.pick_relink(ctx, item),
+                CanvasEvent::Retry(item) => self.retry_canvas_link(item),
+                CanvasEvent::PasteLink => self.paste_link(ctx),
                 CanvasEvent::DropImages { paths, at } => {
                     self.drop_images(at, paths);
                     ctx.request_repaint();
@@ -235,6 +242,9 @@ impl App {
             }
         });
         self.mark_canvas_edit();
+        // A download that landed mid-gesture was overwritten by the stored
+        // start size; the placeholder takes its aspect again.
+        self.refit_ready_links();
     }
 
     /// Mark the open canvas changed and due for the next autosave.
@@ -397,6 +407,7 @@ impl App {
                 self.canvas_revision = None;
                 self.canvas_failed.clear();
                 self.canvas_relink = None;
+                self.canvas_links.forget_states();
                 self.canvas_selection.clear();
                 self.shell.canvas_mut().set_notice(None);
                 self.refresh_canvas_missing();
@@ -406,6 +417,7 @@ impl App {
                 canvas.set_selection(&[]);
                 canvas.reset_gesture();
                 self.refresh_canvas_rows();
+                self.refit_ready_links();
                 true
             }
             Err(error) => {

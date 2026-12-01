@@ -19,6 +19,10 @@ pub struct CanvasResult {
     pub tier: Tier,
     /// The image at that tier, or the failure.
     pub image: Result<RgbaImage, ThumbError>,
+    /// The pixel size of the original after a fresh render. A cache hit gives
+    /// none, because the stored row already gave it at the open. The canvas
+    /// fits a URL item from it when the image crate cannot read the header.
+    pub dimensions: Option<(u32, u32)>,
 }
 
 /// Split one result into the canvas image and the gallery feed's copy.
@@ -36,6 +40,7 @@ pub(super) fn route(result: ThumbResult, on_canvas: bool) -> (Option<CanvasResul
             key: result.key.clone(),
             tier: result.tier,
             image: result.outcome.clone(),
+            dimensions: result.dimensions,
         };
         return (Some(canvas), result);
     }
@@ -52,6 +57,7 @@ pub(super) fn route(result: ThumbResult, on_canvas: bool) -> (Option<CanvasResul
             key: key.clone(),
             tier,
             image: Ok(image),
+            dimensions,
         },
         // A wanted tier without its image falls back to the 320 image. The
         // tier says 320, so the canvas asks for the wanted tier again.
@@ -59,6 +65,7 @@ pub(super) fn route(result: ThumbResult, on_canvas: bool) -> (Option<CanvasResul
             key: key.clone(),
             tier: Tier::Thumb320,
             image: outcome.clone(),
+            dimensions,
         },
     };
     let feed = ThumbResult {

@@ -106,6 +106,10 @@ pub enum CanvasEvent {
     FollowGallery,
     /// The user asked to relink the missing item at this document index.
     Relink(usize),
+    /// The user asked to download the failed URL image at this index again.
+    Retry(usize),
+    /// The user pressed Ctrl+V on the board; the app reads the clipboard.
+    PasteLink,
     /// Images were dropped on the board at a scene point.
     DropImages {
         /// The dropped source files.
@@ -227,13 +231,28 @@ pub struct StripItem {
     pub texture: Option<egui::TextureHandle>,
 }
 
+/// What the board says about an image row it cannot paint as a picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowStatus {
+    /// The texture is there, or still on its way.
+    Ready,
+    /// The local source file is gone, or a URL's stored file is.
+    Missing,
+    /// A render or a download failed.
+    Failed,
+    /// A URL image still waits for its download.
+    Pending,
+}
+
 /// One image the board paints, in scene points.
 #[derive(Clone)]
 pub struct CanvasImageRow {
     /// The index of the item in the document.
     pub item: usize,
-    /// The source file.
+    /// The stored file, or empty while a URL image downloads.
     pub path: PathBuf,
+    /// The link a URL image came from, or none for a local file.
+    pub url: Option<String>,
     /// The frame before rotation.
     pub rect: Rect,
     /// Clockwise rotation in radians about the frame centre.
@@ -241,10 +260,8 @@ pub struct CanvasImageRow {
     /// The part of the texture to show, with flips already applied. A flipped
     /// axis has its min and max swapped.
     pub uv: Rect,
-    /// Whether the source file is gone.
-    pub missing: bool,
-    /// Whether a render of the source failed, so no texture will arrive.
-    pub failed: bool,
+    /// What the placeholder says when no texture paints.
+    pub status: RowStatus,
     /// Whether the item is locked (it ignores moves and resizes).
     pub locked: bool,
     /// The texture at the wanted tier, once one arrived.

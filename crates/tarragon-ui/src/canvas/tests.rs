@@ -7,8 +7,8 @@ use egui::{Context, Event, Key, Modifiers, Pos2, RawInput, Rect, vec2};
 
 use super::board::{MAX_ZOOM, MIN_ZOOM, content_bounds, scale_of};
 use super::{
-    CanvasEvent, CanvasImageRow, CanvasRow, CanvasView, ItemTransform, LIST_WIDTH, SaveState,
-    SelectionAction, StripItem,
+    CanvasEvent, CanvasImageRow, CanvasRow, CanvasView, ItemTransform, LIST_WIDTH, RowStatus,
+    SaveState, SelectionAction, StripItem,
 };
 
 /// One frame of the view. The shapes stay; the texture deltas are dropped
@@ -110,8 +110,8 @@ fn image_row(rotation: f32, uv: Rect, texture: egui::TextureHandle) -> CanvasIma
         rect: Rect::from_min_size(Pos2::ZERO, vec2(100.0, 80.0)),
         rotation,
         uv,
-        missing: false,
-        failed: false,
+        status: RowStatus::Ready,
+        url: None,
         locked: false,
         texture: Some(texture),
     }
@@ -209,8 +209,8 @@ fn a_missing_image_shows_its_placeholder() {
         rect: Rect::from_min_size(Pos2::ZERO, vec2(100.0, 80.0)),
         rotation: 0.0,
         uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-        missing: true,
-        failed: false,
+        status: RowStatus::Missing,
+        url: None,
         locked: false,
         texture: None,
     }]);
@@ -232,8 +232,8 @@ fn a_missing_row_shows_a_relink_button_that_reports_the_item() {
         rect: Rect::from_min_size(Pos2::ZERO, vec2(120.0, 90.0)),
         rotation: 0.0,
         uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-        missing: true,
-        failed: false,
+        status: RowStatus::Missing,
+        url: None,
         locked: false,
         texture: None,
     }]);
@@ -260,8 +260,8 @@ fn a_failed_row_offers_the_relink_button_too() {
         rect: Rect::from_min_size(Pos2::ZERO, vec2(120.0, 90.0)),
         rotation: 0.0,
         uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-        missing: false,
-        failed: true,
+        status: RowStatus::Failed,
+        url: None,
         locked: false,
         texture: None,
     }]);
@@ -280,6 +280,86 @@ fn a_failed_row_offers_the_relink_button_too() {
 }
 
 #[test]
+fn a_url_row_that_still_downloads_says_loading() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![CanvasImageRow {
+        item: 4,
+        path: PathBuf::new(),
+        url: Some("https://example.com/a.png".to_owned()),
+        rect: Rect::from_min_size(Pos2::ZERO, vec2(120.0, 90.0)),
+        rotation: 0.0,
+        uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        status: RowStatus::Pending,
+        locked: false,
+        texture: None,
+    }]);
+    let shapes = draw(&ctx, &mut view, Vec::new());
+
+    let texts: Vec<String> = painted(&shapes).into_iter().map(|(text, _)| text).collect();
+    assert!(texts.iter().any(|text| text == "Loading…"), "{texts:?}");
+    assert!(!texts.iter().any(|text| text == "Relink"), "{texts:?}");
+    assert!(!texts.iter().any(|text| text == "Retry"), "{texts:?}");
+}
+
+#[test]
+fn a_failed_url_row_offers_retry_and_reports_the_item() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![CanvasImageRow {
+        item: 7,
+        path: PathBuf::new(),
+        url: Some("https://example.com/a.png".to_owned()),
+        rect: Rect::from_min_size(Pos2::ZERO, vec2(120.0, 90.0)),
+        rotation: 0.0,
+        uv: Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        status: RowStatus::Failed,
+        locked: false,
+        texture: None,
+    }]);
+    draw(&ctx, &mut view, Vec::new());
+    let shapes = draw(&ctx, &mut view, Vec::new());
+    let texts: Vec<String> = painted(&shapes).into_iter().map(|(text, _)| text).collect();
+    assert!(texts.iter().any(|text| text == "Can't load"), "{texts:?}");
+    let at = painted(&shapes)
+        .into_iter()
+        .find(|(text, _)| text == "Retry")
+        .expect("the failed URL shows the Retry button")
+        .1
+        .center();
+    draw(&ctx, &mut view, crate::test_support::click(at));
+    assert_eq!(view.take_events(), [CanvasEvent::Retry(7)]);
+}
+
+#[test]
+fn ctrl_v_on_the_board_asks_the_app_to_paste() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    // The first frame records the board area.
+    draw(&ctx, &mut view, Vec::new());
+    let centre = view.board_area.center();
+    let paste = || vec![Event::Paste("https://example.com/a.png".to_owned())];
+
+    let mut events = vec![Event::PointerMoved(centre)];
+    events.extend(paste());
+    draw(&ctx, &mut view, events);
+    assert_eq!(view.take_events(), [CanvasEvent::PasteLink]);
+
+    // The pointer beside the board does not paste onto it.
+    let mut events = vec![Event::PointerMoved(Pos2::new(10.0, 10.0))];
+    events.extend(paste());
+    draw(&ctx, &mut view, events);
+    assert_eq!(view.take_events(), []);
+
+    // A window over the board owns the keyboard, so the board does not paste.
+    view.set_keys_blocked(true);
+    let mut events = vec![Event::PointerMoved(centre)];
+    events.extend(paste());
+    draw(&ctx, &mut view, events);
+    assert_eq!(view.take_events(), []);
+}
+
+#[test]
 fn a_missing_image_hides_a_stale_texture() {
     let ctx = crate::test_support::context();
     let texture = ctx.load_texture(
@@ -289,7 +369,7 @@ fn a_missing_image_hides_a_stale_texture() {
     );
     let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
     let mut row = image_row(0.0, uv, texture);
-    row.missing = true;
+    row.status = RowStatus::Missing;
     let mut view = CanvasView::new();
     view.set_images(vec![row]);
 
@@ -379,8 +459,8 @@ fn fit_frames_the_items_away_from_the_origin() {
         rect: far,
         rotation,
         uv: Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
-        missing: false,
-        failed: false,
+        status: RowStatus::Ready,
+        url: None,
         locked: false,
         texture: None,
     }]);
@@ -426,8 +506,8 @@ fn the_minimap_marker_fits_after_a_small_canvas_fits() {
         rect: Rect::from_min_size(Pos2::new(0.0, 0.0), vec2(100.0, 80.0)),
         rotation: 0.0,
         uv: Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
-        missing: false,
-        failed: false,
+        status: RowStatus::Ready,
+        url: None,
         locked: false,
         texture: None,
     }]);
@@ -832,8 +912,8 @@ fn selectable_row(item: usize, min: [f32; 2], size: [f32; 2]) -> CanvasImageRow 
         rect: Rect::from_min_size(Pos2::new(min[0], min[1]), vec2(size[0], size[1])),
         rotation: 0.0,
         uv: Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-        missing: false,
-        failed: false,
+        status: RowStatus::Ready,
+        url: None,
         locked: false,
         texture: None,
     }
@@ -867,8 +947,8 @@ fn rotated_row(
         rect: Rect::from_min_size(Pos2::new(min[0], min[1]), vec2(size[0], size[1])),
         rotation,
         uv: Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-        missing: false,
-        failed: false,
+        status: RowStatus::Ready,
+        url: None,
         locked: false,
         texture: None,
     }

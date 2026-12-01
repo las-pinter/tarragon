@@ -4,29 +4,42 @@
 //! Blending is premultiplied sRGB, as egui's renderer blends, so the export
 //! matches the board's colours.
 
-#![allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_precision_loss,
-    clippy::cast_sign_loss
-)]
-
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{Color32, Context, Pos2, Rect, pos2, vec2};
 use image::{Rgba, RgbaImage};
-use tarragon_ui::canvas::{ARROW_HEAD_TURN, STICKY_RADIUS, STICKY_TINT_ALPHA};
+use tarragon_ui::canvas::{ARROW_HEAD_TURN, STICKY_RADIUS, STICKY_TINT_ALPHA, turned_bounds};
 use tarragon_ui::tokens;
 
 use super::{BACKGROUND, Scene, SceneImage, SceneItem, scene_point};
 
+mod raster;
 mod save;
 mod text;
 
+use raster::{
+    blend_pixel, draw_segment, fill_round_rect, pixel_range, pixel_rect, stroke_round_rect,
+};
 pub(super) use save::save;
+
+/// Why an export could not be written, and the file it meant to write.
+#[derive(Debug)]
+pub(crate) struct Failure {
+    /// The destination the export meant to write.
+    pub(crate) destination: PathBuf,
+    /// The reason the write failed.
+    pub(crate) reason: String,
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.destination.display(), self.reason)
+    }
+}
 
 /// Compose `scene` and write it at `destination`; the answer is the written
 /// path.
-pub(super) fn export(scene: &Scene, ctx: &Context, destination: &Path) -> Result<PathBuf, String> {
+pub(super) fn export(scene: &Scene, ctx: &Context, destination: &Path) -> Result<PathBuf, Failure> {
     let sources: Vec<Option<PathBuf>> = scene
         .items
         .iter()
@@ -129,6 +142,7 @@ pub(super) fn compose(
 }
 
 /// Draw one image item, or its placeholder frame when no pixels are read.
+#[expect(clippy::cast_precision_loss, reason = "pixel indices as centres")]
 fn draw_image(image: &mut RgbaImage, scene: &Scene, item: &SceneImage, pixels: Option<&RgbaImage>) {
     let rect = pixel_rect(scene, item.rect);
     let Some(source) = pixels else {
@@ -142,7 +156,7 @@ fn draw_image(image: &mut RgbaImage, scene: &Scene, item: &SceneImage, pixels: O
     } else {
         &[(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)]
     };
-    let boxed = turned_pixels(rect, item.rotation);
+    let boxed = turned_bounds(rect, item.rotation);
     let (x0, x1) = pixel_range(boxed.min.x, boxed.max.x, image.width(), f32::MIN, f32::MAX);
     let (y0, y1) = pixel_range(boxed.min.y, boxed.max.y, image.height(), f32::MIN, f32::MAX);
     for y in y0..=y1 {
@@ -188,28 +202,6 @@ fn draw_image(image: &mut RgbaImage, scene: &Scene, item: &SceneImage, pixels: O
     }
 }
 
-/// The box a pixel rect occupies when turned about its centre.
-fn turned_pixels(rect: Rect, rotation: f32) -> Rect {
-    if rotation == 0.0 {
-        return rect;
-    }
-    let center = rect.center();
-    let (sin, cos) = rotation.sin_cos();
-    let turned = |point: Pos2| {
-        let delta = point - center;
-        pos2(
-            center.x + delta.x * cos - delta.y * sin,
-            center.y + delta.x * sin + delta.y * cos,
-        )
-    };
-    Rect::from_points(&[
-        turned(rect.left_top()),
-        turned(rect.right_top()),
-        turned(rect.right_bottom()),
-        turned(rect.left_bottom()),
-    ])
-}
-
 /// How much of a pixel lies inside a fractional coordinate, in pixels.
 fn edge(fraction: f32, size: f32) -> f32 {
     (fraction.min(1.0 - fraction) * size + 0.5).clamp(0.0, 1.0)
@@ -217,6 +209,12 @@ fn edge(fraction: f32, size: f32) -> f32 {
 
 /// Sample the source at `u`/`v` fractions of the crop window, in premultiplied
 /// RGBA.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "texture texel indices"
+)]
 fn sample_uv(source: &RgbaImage, uv: Rect, u: f32, v: f32) -> [f32; 4] {
     let width = source.width() as f32;
     let height = source.height() as f32;
@@ -257,7 +255,7 @@ fn sample_uv(source: &RgbaImage, uv: Rect, u: f32, v: f32) -> [f32; 4] {
 /// placeholder without its label or button.
 fn draw_placeholder(image: &mut RgbaImage, rect: Rect, scale: f32) {
     let radius = f32::from(tokens::RADIUS_M) * scale;
-    fill_round_rect(image, rect, radius, tokens::BG_TERTIARY, 1.0);
+    fill_round_rect(image, rect, radius, tokens::BG_TERTIARY);
     stroke_round_rect(image, rect, radius, tokens::BORDER_SUBTLE, scale.max(1.0));
 }
 
@@ -265,7 +263,7 @@ fn draw_placeholder(image: &mut RgbaImage, rect: Rect, scale: f32) {
 fn fill_sticky(image: &mut RgbaImage, scene: &Scene, rect: Rect, ink: Color32) {
     let radius = f32::from(STICKY_RADIUS) * scene.scale;
     let tint = Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), STICKY_TINT_ALPHA);
-    fill_round_rect(image, pixel_rect(scene, rect), radius, tint, 1.0);
+    fill_round_rect(image, pixel_rect(scene, rect), radius, tint);
 }
 
 /// Paint every segment of a pen stroke.
@@ -335,161 +333,5 @@ fn draw_rect(image: &mut RgbaImage, scene: &Scene, rect: Rect, width: f32, ink: 
     ];
     for index in 0..4 {
         draw_segment(image, corners[index], corners[(index + 1) % 4], width, ink);
-    }
-}
-
-/// Paint one line segment with a feathered edge, in premultiplied colour.
-fn draw_segment(image: &mut RgbaImage, from: Pos2, to: Pos2, width: f32, ink: Color32) {
-    if width <= 0.0 {
-        return;
-    }
-    let radius = width / 2.0;
-    let fade = width.min(1.0);
-    let boxed = Rect::from_two_pos(from, to).expand(radius + 1.0);
-    let (x0, x1) = pixel_range(
-        boxed.min.x,
-        boxed.max.x,
-        image.width(),
-        boxed.min.x,
-        boxed.max.x,
-    );
-    let (y0, y1) = pixel_range(
-        boxed.min.y,
-        boxed.max.y,
-        image.height(),
-        boxed.min.y,
-        boxed.max.y,
-    );
-    let along = to - from;
-    let length = along.length_sq();
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let point = pos2(x as f32 + 0.5, y as f32 + 0.5);
-            let t = if length <= f32::EPSILON {
-                0.0
-            } else {
-                ((point - from).dot(along) / length).clamp(0.0, 1.0)
-            };
-            let distance = (from + along * t - point).length();
-            let coverage = (radius + 0.5 - distance).clamp(0.0, 1.0) * fade;
-            if coverage > 0.0 {
-                blend(image, x, y, ink, coverage);
-            }
-        }
-    }
-}
-
-/// Fill a rounded rectangle with a premultiplied colour.
-fn fill_round_rect(image: &mut RgbaImage, rect: Rect, radius: f32, color: Color32, alpha: f32) {
-    let (x0, x1) = pixel_range(
-        rect.min.x,
-        rect.max.x,
-        image.width(),
-        rect.min.x,
-        rect.max.x,
-    );
-    let (y0, y1) = pixel_range(
-        rect.min.y,
-        rect.max.y,
-        image.height(),
-        rect.min.y,
-        rect.max.y,
-    );
-    let radius = radius.min(rect.width().min(rect.height()) / 2.0);
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let distance = round_rect_distance(pos2(x as f32 + 0.5, y as f32 + 0.5), rect, radius);
-            let coverage = (0.5 - distance).clamp(0.0, 1.0) * alpha;
-            if coverage > 0.0 {
-                blend(image, x, y, color, coverage);
-            }
-        }
-    }
-}
-
-/// Stroke a rounded rectangle outline, centred on its edge.
-fn stroke_round_rect(image: &mut RgbaImage, rect: Rect, radius: f32, color: Color32, width: f32) {
-    let boxed = rect.expand(width / 2.0 + 1.0);
-    let (x0, x1) = pixel_range(
-        boxed.min.x,
-        boxed.max.x,
-        image.width(),
-        boxed.min.x,
-        boxed.max.x,
-    );
-    let (y0, y1) = pixel_range(
-        boxed.min.y,
-        boxed.max.y,
-        image.height(),
-        boxed.min.y,
-        boxed.max.y,
-    );
-    let radius = radius.min(rect.width().min(rect.height()) / 2.0);
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let distance = round_rect_distance(pos2(x as f32 + 0.5, y as f32 + 0.5), rect, radius);
-            let coverage = (width / 2.0 + 0.5 - distance.abs()).clamp(0.0, 1.0);
-            if coverage > 0.0 {
-                blend(image, x, y, color, coverage);
-            }
-        }
-    }
-}
-
-/// The signed distance from `point` to a rounded rectangle edge.
-fn round_rect_distance(point: Pos2, rect: Rect, radius: f32) -> f32 {
-    let center = rect.center();
-    let half = rect.size() / 2.0;
-    let corner = vec2(
-        (point.x - center.x).abs() - half.x + radius,
-        (point.y - center.y).abs() - half.y + radius,
-    );
-    let outside = vec2(corner.x.max(0.0), corner.y.max(0.0)).length();
-    outside + corner.x.max(corner.y).min(0.0) - radius
-}
-
-/// The pixel box of a scene rect.
-pub(super) fn pixel_rect(scene: &Scene, rect: Rect) -> Rect {
-    Rect::from_min_max(scene.to_pixels(rect.min), scene.to_pixels(rect.max))
-}
-
-/// The clamped pixel index range of a coordinate range, also clamped to the
-/// clip range.
-pub(super) fn pixel_range(
-    min: f32,
-    max: f32,
-    size: u32,
-    clip_min: f32,
-    clip_max: f32,
-) -> (u32, u32) {
-    let low = min.max(clip_min).max(0.0);
-    let high = max
-        .min(clip_max)
-        .min(size.saturating_sub(1) as f32)
-        .max(low);
-    (low as u32, high as u32)
-}
-
-/// Blend one premultiplied colour over a pixel.
-pub(super) fn blend(image: &mut RgbaImage, x: u32, y: u32, color: Color32, coverage: f32) {
-    let weights = [
-        f32::from(color.r()) / 255.0 * coverage,
-        f32::from(color.g()) / 255.0 * coverage,
-        f32::from(color.b()) / 255.0 * coverage,
-        f32::from(color.a()) / 255.0 * coverage,
-    ];
-    blend_pixel(image, x, y, weights);
-}
-
-/// Blend one premultiplied `[r, g, b, a]` colour over a pixel.
-fn blend_pixel(image: &mut RgbaImage, x: u32, y: u32, src: [f32; 4]) {
-    if x >= image.width() || y >= image.height() {
-        return;
-    }
-    let inverse = 1.0 - src[3].clamp(0.0, 1.0);
-    let pixel = image.get_pixel_mut(x, y);
-    for (dst, source) in pixel.0.iter_mut().zip(src) {
-        let value = source + f32::from(*dst) / 255.0 * inverse;
-        *dst = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     }
 }

@@ -16,6 +16,7 @@ use egui::{
 };
 use tarragon_canvas::{Handle, Transform};
 
+use super::geometry::corners_of;
 use super::gesture::Gesture;
 use super::{CanvasImageRow, CanvasView, ItemTransform};
 use crate::tokens;
@@ -406,22 +407,6 @@ fn row_transform(row: &CanvasImageRow) -> ItemTransform {
         size: [row.rect.width(), row.rect.height()],
         rotation: row.rotation,
     }
-}
-
-/// The four corners of a frame, turned by `rotation` about its centre, in
-/// scene points, starting at the top-left and going clockwise.
-pub(super) fn corners_of(rect: Rect, rotation: f32) -> [[f32; 2]; 4] {
-    let centre = rect.center();
-    let half_width = rect.width() / 2.0;
-    let half_height = rect.height() / 2.0;
-    let (sin, cos) = rotation.sin_cos();
-    let turn = |x: f32, y: f32| [centre.x + x * cos - y * sin, centre.y + x * sin + y * cos];
-    [
-        turn(-half_width, -half_height),
-        turn(half_width, -half_height),
-        turn(half_width, half_height),
-        turn(-half_width, half_height),
-    ]
 }
 
 /// Whether the turned frame of `row` meets the axis-aligned `band`, in scene

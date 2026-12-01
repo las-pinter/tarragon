@@ -9,7 +9,7 @@ use egui::{
     vec2,
 };
 
-use super::{CanvasImageRow, CanvasView, ItemTransform};
+use super::{CanvasImageRow, CanvasView, ItemTransform, turned_bounds};
 use crate::tokens;
 
 /// The least zoom (5 %).
@@ -192,12 +192,6 @@ impl CanvasView {
             content_bounds()
         }
     }
-}
-
-/// The axis-aligned box a frame turned about its centre occupies.
-fn turned_bounds(rect: Rect, rotation: f32) -> Rect {
-    let corners = super::selection::corners_of(rect, rotation).map(|[x, y]| Pos2::new(x, y));
-    Rect::from_points(&corners)
 }
 
 /// The repair a placeholder's button asks for.

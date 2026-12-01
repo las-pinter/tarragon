@@ -14,7 +14,7 @@ use egui::{
     Response, RichText, ScrollArea, Sense, Ui, vec2,
 };
 
-use tarragon_canvas::Crop;
+use tarragon_canvas::{Crop, Ink};
 
 use self::board::BOARD_SIZE;
 use self::strip::STRIP_MIN_HEIGHT;
@@ -25,6 +25,7 @@ pub(super) mod actions;
 pub(super) mod board;
 pub(super) mod crop;
 pub(super) mod draw;
+pub(super) mod geometry;
 pub(super) mod gesture;
 pub(super) mod overlays;
 pub(super) mod selection;
@@ -32,10 +33,18 @@ pub(super) mod strip;
 pub(super) mod text;
 
 pub use draw::{ARROW_HEAD_TURN, CanvasDrawingRow, DrawingKind, head_length};
+pub use geometry::turned_bounds;
 pub use text::{
     CanvasTextRow, STICKY_PAD, STICKY_POINTS, STICKY_RADIUS, STICKY_TINT_ALPHA, TextKind, Tool,
     scene_font,
 };
+
+/// The view colour of a stored ink.
+#[must_use]
+pub fn ink_color(ink: Ink) -> Color32 {
+    let [red, green, blue, alpha] = ink.rgba;
+    Color32::from_rgba_unmultiplied(red, green, blue, alpha)
+}
 
 /// The width of the canvas list, in points.
 const LIST_WIDTH: f32 = 260.0;

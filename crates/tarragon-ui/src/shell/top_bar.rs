@@ -33,6 +33,11 @@ const LOGO_GAP: f32 = 10.0;
 pub(super) const MENU_GAP: f32 = 2.0;
 /// The room the Canvases export button needs, in points.
 const EXPORT_BUTTON_WIDTH: f32 = 96.0;
+/// The padding of the export button, in points: the page's 12-point side
+/// padding, and the vertical padding that centres the label in its height.
+const EXPORT_BUTTON_PAD: Vec2 = Vec2::new(12.0, 7.0);
+/// The height of the export button, in points, as the design page draws it.
+const EXPORT_BUTTON_HEIGHT: f32 = 32.0;
 /// The side and vertical padding of a menu button, in points.
 pub(super) const MENU_PAD: Vec2 = Vec2::new(10.0, 6.0);
 /// The logo square, in points.
@@ -257,24 +262,12 @@ fn wordmark(ui: &mut Ui) {
 /// between two buttons comes from the row that draws them.
 pub(super) fn menu(ui: &mut Ui, label: &str, menus: impl FnOnce(&mut Ui)) {
     ui.scope(|ui| {
-        // The text colour comes from the widget state, not one fixed colour.
-        ui.visuals_mut().override_text_color = None;
-        let widgets = &mut ui.style_mut().visuals.widgets;
-        for state in [&mut widgets.inactive, &mut widgets.noninteractive] {
-            state.weak_bg_fill = Color32::TRANSPARENT;
-            state.fg_stroke.color = tokens::TEXT_TERTIARY;
-        }
-        for state in [&mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
-            state.weak_bg_fill = tokens::SURFACE_HIGHLIGHT;
-            state.fg_stroke.color = tokens::TEXT_PRIMARY;
-        }
-        // egui lights an open menu button only inside its own menu bar, so
-        // the rest look takes the open look while this button's menu shows.
-        // The button takes the next automatic id, and its popup derives from it.
-        if Popup::is_id_open(ui.ctx(), ui.next_auto_id().with("popup")) {
-            let widgets = &mut ui.style_mut().visuals.widgets;
-            widgets.inactive = widgets.open;
-        }
+        style_menu_button(
+            ui,
+            (Color32::TRANSPARENT, tokens::TEXT_TERTIARY),
+            (tokens::SURFACE_HIGHLIGHT, tokens::TEXT_PRIMARY),
+            None,
+        );
         ui.spacing_mut().button_padding = MENU_PAD;
         ui.menu_button(RichText::new(label).size(tokens::SIZE_BODY), |ui| {
             // The rows meet, as in the other menus.
@@ -284,20 +277,69 @@ pub(super) fn menu(ui: &mut Ui, label: &str, menus: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The Canvases "Export PNG" button and its three scale choices.
-fn export_menu(ui: &mut Ui, events: &mut Vec<MenuEvent>) {
-    ui.spacing_mut().button_padding = MENU_PAD;
-    ui.menu_button(RichText::new("Export PNG").size(tokens::SIZE_BODY), |ui| {
-        for (label, scale) in [
-            ("1×", CanvasExportScale::One),
-            ("2×", CanvasExportScale::Two),
-            ("4×", CanvasExportScale::Four),
-        ] {
-            if ui.button(label).clicked() {
-                events.push(MenuEvent::ExportCanvas(scale));
-                ui.close();
-            }
+/// The widget states of a top-bar menu button: `rest` and `hover` give the
+/// fill and the text colour of each pair, and `corner` the radius when the
+/// button needs the design page's pill look.
+fn style_menu_button(
+    ui: &mut Ui,
+    rest: (Color32, Color32),
+    hover: (Color32, Color32),
+    corner: Option<u8>,
+) {
+    // The text colour comes from the widget state, not one fixed colour.
+    ui.visuals_mut().override_text_color = None;
+    let widgets = &mut ui.style_mut().visuals.widgets;
+    for state in [&mut widgets.inactive, &mut widgets.noninteractive] {
+        state.weak_bg_fill = rest.0;
+        state.fg_stroke.color = rest.1;
+        if let Some(radius) = corner {
+            state.corner_radius = CornerRadius::same(radius);
         }
+    }
+    for state in [&mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
+        state.weak_bg_fill = hover.0;
+        state.fg_stroke.color = hover.1;
+        if let Some(radius) = corner {
+            state.corner_radius = CornerRadius::same(radius);
+        }
+    }
+    // egui lights an open menu button only inside its own menu bar, so the
+    // rest look takes the open look while this button's menu shows. The
+    // button takes the next automatic id, and its popup derives from it.
+    if Popup::is_id_open(ui.ctx(), ui.next_auto_id().with("popup")) {
+        let widgets = &mut ui.style_mut().visuals.widgets;
+        widgets.inactive = widgets.open;
+    }
+}
+
+/// The Canvases "Export PNG" button and its three scale choices.
+///
+/// The button takes the raised fill, the 32-point height, and the side padding
+/// the design page draws, and the same open look and meeting rows as the
+/// menus.
+fn export_menu(ui: &mut Ui, events: &mut Vec<MenuEvent>) {
+    ui.scope(|ui| {
+        style_menu_button(
+            ui,
+            (tokens::SURFACE_HOVER, tokens::TEXT_PRIMARY),
+            (tokens::SURFACE_HIGHLIGHT, tokens::TEXT_PRIMARY),
+            Some(tokens::RADIUS_L),
+        );
+        ui.spacing_mut().button_padding = EXPORT_BUTTON_PAD;
+        ui.spacing_mut().interact_size.y = EXPORT_BUTTON_HEIGHT;
+        ui.menu_button(RichText::new("Export PNG").size(tokens::SIZE_BODY), |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (label, scale) in [
+                ("1×", CanvasExportScale::One),
+                ("2×", CanvasExportScale::Two),
+                ("4×", CanvasExportScale::Four),
+            ] {
+                if ui.button(label).clicked() {
+                    events.push(MenuEvent::ExportCanvas(scale));
+                    ui.close();
+                }
+            }
+        });
     });
 }
 

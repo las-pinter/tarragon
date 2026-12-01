@@ -2,42 +2,26 @@
 //!
 //! The export plans the items once, before the save dialog opens, so the file
 //! holds what the user saw when they chose a scale. The plan is composed on a
-//! worker thread: images come from the best cache tier, text from the egui
-//! font atlas, and the drawings are rasterized here.
+//! worker thread: images come from the cache tier the scale needs, text from
+//! the egui font atlas, and the drawings are rasterized here.
 
-#![allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_precision_loss,
-    clippy::cast_sign_loss
-)]
-
+mod app;
 mod render;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+pub(crate) use render::Failure;
+
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver};
-use std::thread;
+use std::sync::mpsc::Receiver;
 
-use eframe::egui::{Color32, Context, Pos2, Rect, pos2, vec2};
-use tarragon_cache::store::CacheStore;
-use tarragon_canvas::{ImageSource, Ink, ItemKind};
-use tarragon_core::tier::Tier;
-use tarragon_ui::canvas::{TextKind, head_length, scene_font};
+use eframe::egui::{Color32, Pos2, Rect, pos2};
+use tarragon_ui::canvas::{head_length, turned_bounds};
 use tarragon_ui::tokens;
-
-use super::textures::row_uv;
-use crate::app::App;
-use crate::app::prefs::ask_save_dialog;
-use crate::links::LinkState;
-use crate::picker::Purpose;
 
 /// The most pixels one export may compose. A larger board at that scale is
 /// refused with a notice instead of exhausting memory.
 const MAX_PIXELS: u64 = 32_000_000;
-/// How often the app checks a running export while it waits.
-const EXPORT_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 /// The extension of an exported file.
 const EXTENSION: &str = "png";
 
@@ -153,6 +137,11 @@ pub(super) struct Scene {
 
 impl Scene {
     /// The image size in pixels.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the size is at least one pixel and non-negative"
+    )]
     pub(super) fn pixel_size(&self) -> (u32, u32) {
         let width = (self.bounds.width() * self.scale).ceil().max(1.0);
         let height = (self.bounds.height() * self.scale).ceil().max(1.0);
@@ -180,229 +169,7 @@ pub(crate) struct Pending {
 }
 
 /// The running export's answer.
-pub(crate) type Job = Receiver<Result<PathBuf, String>>;
-
-impl App {
-    /// Plan the export and ask where its file goes.
-    pub(crate) fn begin_canvas_export(&mut self, ctx: &Context, scale: f32) {
-        if self.canvas_export.is_some() {
-            self.export_notice(ctx, "An export is already running");
-            return;
-        }
-        let scene = match self.export_scene(scale) {
-            Ok(scene) if scene.within_cap() => scene,
-            Ok(_) => {
-                self.export_notice(ctx, Stop::TooLarge.message());
-                return;
-            }
-            Err(stop) => {
-                self.export_notice(ctx, stop.message());
-                return;
-            }
-        };
-        let Some(open) = &self.canvas else {
-            return;
-        };
-        let start = open.path.parent().map(Path::to_path_buf);
-        let name = export_name(&open.path);
-        if ask_save_dialog(ctx, Purpose::CanvasExport, start, name) {
-            self.canvas_export_pending = Some(Pending { scene });
-        }
-    }
-
-    /// Compose the planned scene into the file the dialog answered.
-    pub(crate) fn start_canvas_export(&mut self, ctx: &Context, destination: PathBuf) {
-        let Some(pending) = self.canvas_export_pending.take() else {
-            return;
-        };
-        let (tx, rx) = mpsc::channel();
-        let worker_ctx = ctx.clone();
-        let spawned = thread::Builder::new()
-            .name("tarragon-canvas-export".into())
-            .spawn(move || {
-                let answer = render::export(&pending.scene, &worker_ctx, &destination);
-                // The app may be gone by now; a lost answer is fine.
-                let _ = tx.send(answer);
-            });
-        match spawned {
-            Ok(_) => self.canvas_export = Some(rx),
-            Err(error) => {
-                tracing::warn!("cannot start the export thread: {error}");
-                self.export_notice(ctx, "Cannot export the canvas");
-            }
-        }
-        ctx.request_repaint();
-    }
-
-    /// Report a finished export once.
-    pub(crate) fn poll_canvas_export(&mut self, ctx: &Context) {
-        let Some(job) = &self.canvas_export else {
-            return;
-        };
-        let answer = match job.try_recv() {
-            Ok(answer) => answer,
-            Err(mpsc::TryRecvError::Empty) => {
-                // The worker sends no repaint, so the frame that reports the
-                // answer is asked for here.
-                ctx.request_repaint_after(EXPORT_POLL);
-                return;
-            }
-            Err(mpsc::TryRecvError::Disconnected) => Err("The export stopped".to_owned()),
-        };
-        self.canvas_export = None;
-        match answer {
-            Ok(path) => {
-                let name = path.file_name().map_or_else(
-                    || "the image".to_owned(),
-                    |name| name.to_string_lossy().into_owned(),
-                );
-                self.export_notice(ctx, &format!("Exported {name}"));
-            }
-            Err(reason) => {
-                tracing::warn!("cannot export the canvas: {reason}");
-                self.export_notice(ctx, "Cannot export the canvas");
-            }
-        }
-        ctx.request_repaint();
-    }
-
-    /// Show `message` in the Canvases notice line.
-    fn export_notice(&mut self, ctx: &Context, message: &str) {
-        self.shell.canvas_mut().set_notice(Some(message.to_owned()));
-        ctx.request_repaint();
-    }
-
-    /// Plan the items the export paints: the selection when there is one,
-    /// else the whole board.
-    fn export_scene(&mut self, scale: f32) -> Result<Scene, Stop> {
-        let Some(open) = &self.canvas else {
-            return Err(Stop::NoCanvas);
-        };
-        let selected = self.canvas_selection.clone();
-        let canvas = open.document.canvas().clone();
-        // One folder id lookup per folder, not per image.
-        let mut uuids = HashMap::new();
-        let mut items = Vec::new();
-        for (index, item) in canvas.items.iter().enumerate() {
-            if !selected.is_empty() && !selected.contains(&index) {
-                continue;
-            }
-            let transform = &item.transform;
-            let rect = Rect::from_min_size(
-                pos2(transform.pos[0], transform.pos[1]),
-                vec2(transform.size[0], transform.size[1]),
-            );
-            let scene_item = match &item.kind {
-                ItemKind::Image { source } => SceneItem::Image(SceneImage {
-                    rect,
-                    rotation: transform.rotation,
-                    uv: row_uv(transform),
-                    source: self.export_source(source, &mut uuids),
-                }),
-                ItemKind::Text { text, size, ink } => SceneItem::Text {
-                    rect,
-                    text: text.clone(),
-                    points: scene_font(TextKind::Text(*size)),
-                    ink: ink_color(*ink),
-                },
-                ItemKind::Sticky { text, ink } => SceneItem::Sticky {
-                    rect,
-                    text: text.clone(),
-                    ink: ink_color(*ink),
-                },
-                ItemKind::Stroke { ink, width, points } => SceneItem::Stroke {
-                    ink: ink_color(*ink),
-                    width: *width,
-                    points: points.clone(),
-                },
-                ItemKind::Arrow {
-                    ink,
-                    width,
-                    from,
-                    to,
-                } => SceneItem::Arrow {
-                    ink: ink_color(*ink),
-                    width: *width,
-                    from: *from,
-                    to: *to,
-                },
-                ItemKind::Line {
-                    ink,
-                    width,
-                    from,
-                    to,
-                } => SceneItem::Line {
-                    ink: ink_color(*ink),
-                    width: *width,
-                    from: *from,
-                    to: *to,
-                },
-                ItemKind::Rect { ink, width } => SceneItem::Rect {
-                    ink: ink_color(*ink),
-                    width: *width,
-                    rect,
-                },
-            };
-            items.push(scene_item);
-        }
-        let bounds = scene_bounds(&items).ok_or(Stop::Empty)?;
-        Ok(Scene {
-            items,
-            bounds,
-            scale,
-        })
-    }
-
-    /// The file an image item paints from: its best cache tier, else its
-    /// source file when that still reads.
-    fn export_source(
-        &mut self,
-        source: &ImageSource,
-        uuids: &mut HashMap<String, Option<String>>,
-    ) -> Option<PathBuf> {
-        let path = match source {
-            ImageSource::Path { path } => PathBuf::from(path),
-            ImageSource::Url { url } => match self.canvas_links.state(url) {
-                LinkState::Ready(downloaded) => downloaded.path,
-                _ => return None,
-            },
-        };
-        if !path.is_file() {
-            return None;
-        }
-        Some(self.cached_tier_file(&path, uuids).unwrap_or(path))
-    }
-
-    /// The largest cache tier file stored for `path`, without creating a
-    /// folder id. `uuids` remembers the id of each folder in the plan.
-    fn cached_tier_file(
-        &self,
-        path: &Path,
-        uuids: &mut HashMap<String, Option<String>>,
-    ) -> Option<PathBuf> {
-        let name = path.file_name()?.to_str()?;
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let key = tarragon_core::path_key::path_key(parent);
-        let uuid = uuids
-            .entry(key.clone())
-            .or_insert_with(|| self.db.folder_uuid(&key).ok().flatten())
-            .clone()?;
-        let folder = parent.file_name().map_or_else(
-            || "root".to_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        );
-        let cache = CacheStore::new(self.cache_root.clone());
-        for tier in [Tier::Full, Tier::Preview1024, Tier::Thumb320] {
-            if let Ok(Some(entry)) = cache.find_entry(&folder, &uuid, name, tier) {
-                return Some(entry.path(tier).to_path_buf());
-            }
-        }
-        None
-    }
-}
+pub(crate) type Job = Receiver<Result<PathBuf, Failure>>;
 
 /// The scene box every item occupies, or none when nothing paints.
 pub(super) fn scene_bounds(items: &[SceneItem]) -> Option<Rect> {
@@ -428,28 +195,6 @@ pub(super) fn scene_bounds(items: &[SceneItem]) -> Option<Rect> {
     bounds.is_positive().then_some(bounds)
 }
 
-/// The box a frame turned about its centre occupies.
-fn turned_bounds(rect: Rect, rotation: f32) -> Rect {
-    if rotation == 0.0 {
-        return rect;
-    }
-    let center = rect.center();
-    let (sin, cos) = rotation.sin_cos();
-    let turned = |point: Pos2| {
-        let delta = point - center;
-        pos2(
-            center.x + delta.x * cos - delta.y * sin,
-            center.y + delta.x * sin + delta.y * cos,
-        )
-    };
-    Rect::from_points(&[
-        turned(rect.left_top()),
-        turned(rect.right_top()),
-        turned(rect.right_bottom()),
-        turned(rect.left_bottom()),
-    ])
-}
-
 /// The box a stroke's points occupy.
 fn points_bounds(points: &[[f32; 2]]) -> Rect {
     let Some(first) = points.first() else {
@@ -469,12 +214,6 @@ fn points_bounds(points: &[[f32; 2]]) -> Rect {
 /// A scene point as a board position.
 pub(super) fn scene_point(point: [f32; 2]) -> Pos2 {
     pos2(point[0], point[1])
-}
-
-/// The colour of an item ink.
-pub(super) fn ink_color(ink: Ink) -> Color32 {
-    let [red, green, blue, alpha] = ink.rgba;
-    Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 
 /// The suggested file name of the export of `canvas`.

@@ -245,6 +245,68 @@ fn the_export_dialog_answer_writes_the_png() {
 }
 
 #[test]
+fn a_second_export_is_refused_while_the_dialog_waits() {
+    let mut rig = Rig::new(&[], &[], 9);
+    rig.app.create_canvas(&rig.ctx);
+    {
+        let open = rig.app.canvas.as_mut().expect("the canvas opens");
+        open.document.edit(|canvas| {
+            canvas.items.push(tarragon_canvas::Item {
+                transform: tarragon_canvas::Transform::new([0.0, 0.0], [40.0, 30.0]),
+                locked: false,
+                kind: tarragon_canvas::ItemKind::Rect {
+                    ink: tarragon_canvas::Ink {
+                        rgba: [255, 0, 0, 255],
+                    },
+                    width: 2.0,
+                },
+            });
+        });
+    }
+    let destination = rig.dir.0.join("once.png");
+    let answered = install(&rig, Some(destination.clone()));
+    rig.app.begin_canvas_export(&rig.ctx, 1.0);
+    assert!(rig.app.canvas_export_pending.is_some());
+    rig.app.begin_canvas_export(&rig.ctx, 2.0);
+    assert_eq!(
+        rig.app.shell.canvas().notice(),
+        Some("An export is already running")
+    );
+    // The first request still owns the dialog answer.
+    take_answer(&mut rig, &answered);
+    frames_until(&mut rig, "the export writes the PNG", |app| {
+        destination.is_file() && app.shell.canvas().notice() == Some("Exported once.png")
+    });
+}
+
+#[test]
+fn a_cancelled_export_clears_the_pending_plan() {
+    let mut rig = Rig::new(&[], &[], 9);
+    rig.app.create_canvas(&rig.ctx);
+    {
+        let open = rig.app.canvas.as_mut().expect("the canvas opens");
+        open.document.edit(|canvas| {
+            canvas.items.push(tarragon_canvas::Item {
+                transform: tarragon_canvas::Transform::new([0.0, 0.0], [40.0, 30.0]),
+                locked: false,
+                kind: tarragon_canvas::ItemKind::Rect {
+                    ink: tarragon_canvas::Ink {
+                        rgba: [255, 0, 0, 255],
+                    },
+                    width: 2.0,
+                },
+            });
+        });
+    }
+    let answered = install(&rig, None);
+    rig.app.begin_canvas_export(&rig.ctx, 1.0);
+    assert!(rig.app.canvas_export_pending.is_some());
+    take_answer(&mut rig, &answered);
+    assert!(rig.app.canvas_export_pending.is_none());
+    assert!(rig.app.canvas_export.is_none());
+}
+
+#[test]
 fn a_cancelled_relink_clears_the_pending_item_and_the_notice() {
     use crate::picker::Purpose;
 

@@ -163,6 +163,10 @@ pub struct App {
     canvas_selection: Vec<usize>,
     /// The URL image cache and its download worker.
     canvas_links: Links,
+    /// The export planned before the save dialog answered.
+    canvas_export_pending: Option<canvases::export::Pending>,
+    /// The running PNG export of the open canvas.
+    canvas_export: Option<canvases::export::Job>,
 }
 
 impl App {
@@ -278,6 +282,8 @@ impl App {
             canvas_relink: None,
             canvas_selection: Vec::new(),
             canvas_links,
+            canvas_export_pending: None,
+            canvas_export: None,
         };
         // The tile menu offers the canvases before the Canvases view is
         // opened.

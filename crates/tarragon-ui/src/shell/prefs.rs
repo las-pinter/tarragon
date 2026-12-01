@@ -11,6 +11,31 @@ pub enum MenuEvent {
     /// The user chose Settings, Preferences. The app reads the settings and
     /// opens the window with `Shell::prefs_mut`.
     OpenPreferences,
+    /// The user chose an export scale from the Canvases top bar.
+    ExportCanvas(CanvasExportScale),
+}
+
+/// The scale choices of the Canvases "Export PNG" menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasExportScale {
+    /// The board at scene scale.
+    One,
+    /// Twice the scene scale.
+    Two,
+    /// Four times the scene scale.
+    Four,
+}
+
+impl CanvasExportScale {
+    /// The number of image pixels per scene point.
+    #[must_use]
+    pub fn factor(self) -> f32 {
+        match self {
+            Self::One => 1.0,
+            Self::Two => 2.0,
+            Self::Four => 4.0,
+        }
+    }
 }
 
 impl Shell {

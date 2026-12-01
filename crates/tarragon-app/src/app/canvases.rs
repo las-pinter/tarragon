@@ -22,6 +22,7 @@ use crate::sidebar;
 
 mod actions;
 mod drawings;
+pub(super) mod export;
 mod links;
 mod strip;
 mod texts;
@@ -71,6 +72,7 @@ impl App {
         }
         self.take_canvas_results(ctx);
         self.take_canvas_link_results(ctx);
+        self.poll_canvas_export(ctx);
         if workspace == Workspace::Canvases {
             self.request_canvas_links(ctx);
         }
@@ -371,7 +373,7 @@ impl App {
     }
 
     /// Create an empty canvas under a free name and open it.
-    fn create_canvas(&mut self, ctx: &Context) {
+    pub(crate) fn create_canvas(&mut self, ctx: &Context) {
         if !self.flush_canvas_save(ctx) {
             return;
         }

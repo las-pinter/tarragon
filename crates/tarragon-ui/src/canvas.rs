@@ -31,8 +31,11 @@ pub(super) mod selection;
 pub(super) mod strip;
 pub(super) mod text;
 
-pub use draw::{CanvasDrawingRow, DrawingKind};
-pub use text::{CanvasTextRow, TextKind, Tool};
+pub use draw::{ARROW_HEAD_TURN, CanvasDrawingRow, DrawingKind, head_length};
+pub use text::{
+    CanvasTextRow, STICKY_PAD, STICKY_POINTS, STICKY_RADIUS, STICKY_TINT_ALPHA, TextKind, Tool,
+    scene_font,
+};
 
 /// The width of the canvas list, in points.
 const LIST_WIDTH: f32 = 260.0;

@@ -27,7 +27,7 @@ mod menu;
 mod prefs;
 mod top_bar;
 pub use log_panel::{LogLevel, LogLine, LogPanelEvents, LogSlice, LogSource, LogView};
-pub use prefs::MenuEvent;
+pub use prefs::{CanvasExportScale, MenuEvent};
 
 /// The product name shown in the wordmark.
 pub const PRODUCT_NAME: &str = "Tarragon";

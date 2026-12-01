@@ -64,11 +64,13 @@ pub struct CanvasTextRow {
 }
 
 /// The note text size, in scene points.
-const STICKY_POINTS: f32 = 14.0;
+pub const STICKY_POINTS: f32 = 14.0;
 /// The padding inside a note, in scene points.
-const STICKY_PAD: f32 = 12.0;
+pub const STICKY_PAD: f32 = 12.0;
 /// The corner radius of a note, in scene points.
-const STICKY_RADIUS: u8 = 6;
+pub const STICKY_RADIUS: u8 = 6;
+/// The alpha of a note's tinted background.
+pub const STICKY_TINT_ALPHA: u8 = 40;
 /// The width of a new label's editor, in scene points.
 const EDITOR_WIDTH: f32 = 240.0;
 /// The frame margin and border around the editor field, in points.
@@ -430,7 +432,8 @@ impl CanvasView {
 }
 
 /// The font size of a text kind, in scene points.
-fn scene_font(kind: TextKind) -> f32 {
+#[must_use]
+pub fn scene_font(kind: TextKind) -> f32 {
     match kind {
         TextKind::Text(TextSize::S) => 16.0,
         TextKind::Text(TextSize::M) => 24.0,

@@ -19,6 +19,9 @@ const FAKE_PICK_VAR: &str = "TARRAGON_FAKE_PICK";
 /// The environment variable that answers a file pick with a fixed file, for
 /// the same reason as [`FAKE_PICK_VAR`].
 const FAKE_FILE_VAR: &str = "TARRAGON_FAKE_FILE";
+/// The environment variable that answers a save dialog with a fixed path, for
+/// the same reason as [`FAKE_PICK_VAR`].
+const FAKE_SAVE_VAR: &str = "TARRAGON_FAKE_SAVE";
 
 /// What the user is picking a folder or a file for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +34,8 @@ pub enum Purpose {
     CanvasStrip,
     /// The image file a missing canvas item is relinked to.
     CanvasRelink,
+    /// Where the exported PNG of the open canvas goes.
+    CanvasExport,
 }
 
 /// Something that asks the user for a folder or a file and waits for the
@@ -43,6 +48,12 @@ pub trait Dialog: Send + 'static {
     /// Shows the file dialog, opened at `start` when given. Returns the
     /// chosen file; the default answer is a cancel.
     fn pick_file(&self, _start: Option<&Path>) -> Option<PathBuf> {
+        None
+    }
+
+    /// Shows the save dialog, opened at `start` and suggesting `file_name`.
+    /// Returns the chosen path; the default answer is a cancel.
+    fn save_file(&self, _start: Option<&Path>, _file_name: &str) -> Option<PathBuf> {
         None
     }
 }
@@ -70,12 +81,23 @@ impl Dialog for NativeDialog {
         }
         dialog.pick_file()
     }
+
+    fn save_file(&self, start: Option<&Path>, file_name: &str) -> Option<PathBuf> {
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter("PNG", &["png"])
+            .set_file_name(file_name);
+        if let Some(start) = start {
+            dialog = dialog.set_directory(start);
+        }
+        dialog.save_file()
+    }
 }
 
-/// A dialog that always answers with the same folder or file.
+/// A dialog that always answers with the same folder, file, or save path.
 struct FixedDialog {
     folder: Option<PathBuf>,
     file: Option<PathBuf>,
+    save: Option<PathBuf>,
 }
 
 impl Dialog for FixedDialog {
@@ -86,6 +108,10 @@ impl Dialog for FixedDialog {
     fn pick_file(&self, _start: Option<&Path>) -> Option<PathBuf> {
         self.file.clone()
     }
+
+    fn save_file(&self, _start: Option<&Path>, _file_name: &str) -> Option<PathBuf> {
+        self.save.clone()
+    }
 }
 
 /// Runs one dialog at a time off the interface thread.
@@ -93,10 +119,10 @@ impl Dialog for FixedDialog {
 /// [`Picker::new`] uses the native dialog. When the `TARRAGON_FAKE_PICK`
 /// environment variable holds a path, it uses a dialog that answers that
 /// path instead, so smoke runs work without a screen to click on;
-/// `TARRAGON_FAKE_FILE` answers a file pick the same way. The variables are
-/// read once, when the picker is built, and they work in every build. It only
-/// chooses a path the user could have chosen, and the caller still normalizes
-/// whatever path comes back.
+/// `TARRAGON_FAKE_FILE` answers a file pick and `TARRAGON_FAKE_SAVE` a save
+/// dialog the same way. The variables are read once, when the picker is
+/// built, and they work in every build. It only chooses a path the user could
+/// have chosen, and the caller still normalizes whatever path comes back.
 pub struct Picker {
     dialog: Arc<Mutex<Box<dyn Dialog>>>,
     repaint: Repaint,
@@ -111,6 +137,7 @@ impl Picker {
         Self::from_env_value(
             std::env::var_os(FAKE_PICK_VAR),
             std::env::var_os(FAKE_FILE_VAR),
+            std::env::var_os(FAKE_SAVE_VAR),
             repaint,
         )
     }
@@ -119,13 +146,15 @@ impl Picker {
     fn from_env_value(
         folder: Option<OsString>,
         file: Option<OsString>,
+        save: Option<OsString>,
         repaint: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        let dialog: Box<dyn Dialog> = match (folder, file) {
-            (None, None) => Box::new(NativeDialog),
-            (folder, file) => Box::new(FixedDialog {
+        let dialog: Box<dyn Dialog> = match (folder, file, save) {
+            (None, None, None) => Box::new(NativeDialog),
+            (folder, file, save) => Box::new(FixedDialog {
                 folder: folder.map(PathBuf::from),
                 file: file.map(PathBuf::from),
+                save: save.map(PathBuf::from),
             }),
         };
         Self::with_dialog(dialog, repaint)
@@ -146,6 +175,28 @@ impl Picker {
     /// Opens a dialog for `purpose` at `start`. Returns false, and starts
     /// nothing, while an earlier dialog has no answer yet.
     pub fn ask(&mut self, purpose: Purpose, start: Option<PathBuf>) -> bool {
+        self.start(purpose, start, None)
+    }
+
+    /// Opens a save dialog for `purpose` at `start`, suggesting `file_name`.
+    /// Returns false, and starts nothing, while an earlier dialog has no
+    /// answer yet.
+    pub fn ask_save(
+        &mut self,
+        purpose: Purpose,
+        start: Option<PathBuf>,
+        file_name: String,
+    ) -> bool {
+        self.start(purpose, start, Some(file_name))
+    }
+
+    /// Opens the dialog `save_name` selects, or the picker for the purpose.
+    fn start(
+        &mut self,
+        purpose: Purpose,
+        start: Option<PathBuf>,
+        save_name: Option<String>,
+    ) -> bool {
         if self.pending.is_some() {
             return false;
         }
@@ -157,10 +208,10 @@ impl Picker {
             .name("tarragon-picker".into())
             .spawn(move || {
                 let dialog = dialog.lock().unwrap_or_else(PoisonError::into_inner);
-                let answer = if file {
-                    dialog.pick_file(start.as_deref())
-                } else {
-                    dialog.pick(start.as_deref())
+                let answer = match save_name {
+                    Some(save_name) => dialog.save_file(start.as_deref(), &save_name),
+                    None if file => dialog.pick_file(start.as_deref()),
+                    None => dialog.pick(start.as_deref()),
                 };
                 // The picker may be gone by now; a lost answer is fine.
                 let _ = tx.send(answer);

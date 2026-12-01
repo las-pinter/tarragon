@@ -9,7 +9,7 @@ use egui::{
     Margin, Popup, Pos2, RichText, Sense, TextEdit, Ui, Vec2, vec2,
 };
 
-use super::prefs::MenuEvent;
+use super::prefs::{CanvasExportScale, MenuEvent};
 use super::{Shell, Workspace};
 use crate::canvas::SaveState;
 use crate::fonts;
@@ -31,6 +31,8 @@ const WORDMARK_SPACING_EM: f32 = -0.01;
 const LOGO_GAP: f32 = 10.0;
 /// The gap between two menu buttons, in points, as the design shows it.
 pub(super) const MENU_GAP: f32 = 2.0;
+/// The room the Canvases export button needs, in points.
+const EXPORT_BUTTON_WIDTH: f32 = 96.0;
 /// The side and vertical padding of a menu button, in points.
 pub(super) const MENU_PAD: Vec2 = Vec2::new(10.0, 6.0);
 /// The logo square, in points.
@@ -89,7 +91,12 @@ impl Shell {
     /// for the icons leaves them out too, so nothing overlaps the menus.
     fn search_row(&mut self, ui: &mut Ui) {
         let buttons = 2.0 * widgets::ICON_BUTTON_SIZE + tokens::SPACING_XS;
-        let room = (ui.available_width() - buttons - tokens::SPACING_L).max(0.0);
+        let export = if self.workspace == Workspace::Canvases {
+            EXPORT_BUTTON_WIDTH + tokens::SPACING_XS
+        } else {
+            0.0
+        };
+        let room = (ui.available_width() - buttons - export - tokens::SPACING_L).max(0.0);
         if self.workspace == Workspace::Canvases {
             // The board fills the room; the save mark sits with the icons.
             ui.add_space(room);
@@ -105,10 +112,14 @@ impl Shell {
             ui.add_space((room - width) / 2.0);
             self.search_field(ui, width);
         }
-        if ui.available_width() < buttons {
+        if ui.available_width() < buttons + export {
             return;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if self.workspace == Workspace::Canvases {
+                export_menu(ui, &mut self.menu_events);
+                ui.add_space(tokens::SPACING_XS);
+            }
             if widgets::icon_button(ui, Icon::Settings, false).clicked() {
                 self.menu_events.push(MenuEvent::OpenPreferences);
             }
@@ -270,6 +281,23 @@ pub(super) fn menu(ui: &mut Ui, label: &str, menus: impl FnOnce(&mut Ui)) {
             ui.spacing_mut().item_spacing.y = 0.0;
             menus(ui);
         });
+    });
+}
+
+/// The Canvases "Export PNG" button and its three scale choices.
+fn export_menu(ui: &mut Ui, events: &mut Vec<MenuEvent>) {
+    ui.spacing_mut().button_padding = MENU_PAD;
+    ui.menu_button(RichText::new("Export PNG").size(tokens::SIZE_BODY), |ui| {
+        for (label, scale) in [
+            ("1×", CanvasExportScale::One),
+            ("2×", CanvasExportScale::Two),
+            ("4×", CanvasExportScale::Four),
+        ] {
+            if ui.button(label).clicked() {
+                events.push(MenuEvent::ExportCanvas(scale));
+                ui.close();
+            }
+        }
     });
 }
 

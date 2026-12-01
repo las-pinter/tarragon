@@ -89,7 +89,10 @@ impl App {
             (Purpose::CanvasStrip, Some(path)) => self.set_strip_folder(Some(path)),
             (Purpose::CanvasRelink, Some(path)) => self.relink_canvas_item(ctx, &path),
             (Purpose::CanvasExport, Some(path)) => self.start_canvas_export(ctx, path),
-            (Purpose::CanvasExport, None) => self.canvas_export_pending = None,
+            (Purpose::CanvasExport, None) => {
+                self.canvas_export_pending = None;
+                self.shell.canvas_mut().set_notice(None);
+            }
             (Purpose::CanvasRelink, None) => {
                 self.canvas_relink = None;
                 self.shell.canvas_mut().set_notice(None);

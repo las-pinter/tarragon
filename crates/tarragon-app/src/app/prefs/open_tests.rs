@@ -280,7 +280,7 @@ fn a_second_export_is_refused_while_the_dialog_waits() {
 }
 
 #[test]
-fn a_cancelled_export_clears_the_pending_plan() {
+fn a_cancelled_export_clears_the_pending_plan_and_the_notice() {
     let mut rig = Rig::new(&[], &[], 9);
     rig.app.create_canvas(&rig.ctx);
     {
@@ -301,9 +301,17 @@ fn a_cancelled_export_clears_the_pending_plan() {
     let answered = install(&rig, None);
     rig.app.begin_canvas_export(&rig.ctx, 1.0);
     assert!(rig.app.canvas_export_pending.is_some());
+    // A second request leaves its refusal in the notice line; the cancel
+    // takes it down with the pending plan.
+    rig.app.begin_canvas_export(&rig.ctx, 2.0);
+    assert_eq!(
+        rig.app.shell.canvas().notice(),
+        Some("An export is already running")
+    );
     take_answer(&mut rig, &answered);
     assert!(rig.app.canvas_export_pending.is_none());
     assert!(rig.app.canvas_export.is_none());
+    assert_eq!(rig.app.shell.canvas().notice(), None);
 }
 
 #[test]

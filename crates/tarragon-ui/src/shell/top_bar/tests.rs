@@ -435,6 +435,64 @@ fn file_menu_look(pointer: Option<Pos2>) -> (egui::Color32, bool) {
 }
 
 #[test]
+fn the_canvases_bar_paints_the_export_button_and_the_gallery_does_not() {
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    shell.set_workspace(Workspace::Canvases);
+    draw(&ctx, &mut shell);
+    let canvases = ctx.run_ui(input(), |ui| shell.show(ui));
+    assert!(
+        painted_text(&canvases).contains(&"Export PNG".to_owned()),
+        "the Canvases bar has no export button"
+    );
+    canvases.drop_without_applying_deltas();
+
+    shell.set_workspace(Workspace::Gallery);
+    draw(&ctx, &mut shell);
+    let gallery = ctx.run_ui(input(), |ui| shell.show(ui));
+    assert!(
+        !painted_text(&gallery).contains(&"Export PNG".to_owned()),
+        "the Gallery bar shows an export button"
+    );
+    gallery.drop_without_applying_deltas();
+}
+
+#[test]
+fn the_export_menu_reports_the_chosen_scale() {
+    use crate::shell::CanvasExportScale;
+
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    shell.set_workspace(Workspace::Canvases);
+    draw(&ctx, &mut shell);
+    let first = ctx.run_ui(input(), |ui| shell.show(ui));
+    let button = text_rect(&first, "Export PNG").center();
+    first.drop_without_applying_deltas();
+
+    // The click opens the menu; the next frame paints it.
+    frame(&ctx, &mut shell, click(button));
+    let opened = ctx.run_ui(input(), |ui| shell.show(ui));
+    let text = painted_text(&opened);
+    for label in ["1×", "2×", "4×"] {
+        assert!(
+            text.contains(&label.to_owned()),
+            "{label} is not painted: {text:?}"
+        );
+    }
+    let scale = text_rect(&opened, "2×").center();
+    opened.drop_without_applying_deltas();
+
+    frame(&ctx, &mut shell, click(scale));
+
+    assert_eq!(
+        shell.take_menu_events(),
+        vec![MenuEvent::ExportCanvas(CanvasExportScale::Two)]
+    );
+}
+
+#[test]
 fn a_menu_button_lights_up_under_the_pointer() {
     assert_eq!(file_menu_look(None), (tokens::TEXT_TERTIARY, false));
     let ctx = Context::default();

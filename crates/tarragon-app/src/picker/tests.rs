@@ -148,7 +148,7 @@ fn a_dialog_that_dies_answers_none() {
 #[test]
 fn the_fake_file_value_answers_a_relink_pick() {
     let path = PathBuf::from("/fake/found.png");
-    let mut picker = Picker::from_env_value(None, Some(path.clone().into_os_string()), || {});
+    let mut picker = Picker::from_env_value(None, Some(path.clone().into_os_string()), None, || {});
     picker.ask(Purpose::CanvasRelink, None);
     assert_eq!(
         wait_for_answer(&mut picker),
@@ -159,10 +159,62 @@ fn the_fake_file_value_answers_a_relink_pick() {
 #[test]
 fn the_fake_pick_value_makes_a_fixed_dialog() {
     let path = PathBuf::from("/fake/choice");
-    let mut picker = Picker::from_env_value(Some(path.clone().into_os_string()), None, || {});
+    let mut picker = Picker::from_env_value(Some(path.clone().into_os_string()), None, None, || {});
     picker.ask(Purpose::CacheDir, Some(PathBuf::from("/start")));
     assert_eq!(
         wait_for_answer(&mut picker),
         (Purpose::CacheDir, Some(path))
+    );
+}
+
+/// A dialog that answers a save with a fixed path and records the suggestion.
+struct FakeSaveDialog {
+    answer: Option<PathBuf>,
+    suggested: Arc<Mutex<Option<String>>>,
+}
+
+impl Dialog for FakeSaveDialog {
+    fn pick(&self, _start: Option<&Path>) -> Option<PathBuf> {
+        panic!("a save must not open the folder dialog");
+    }
+
+    fn save_file(&self, _start: Option<&Path>, file_name: &str) -> Option<PathBuf> {
+        *self.suggested.lock().expect("suggestion lock") = Some(file_name.to_owned());
+        self.answer.clone()
+    }
+}
+
+#[test]
+fn ask_save_suggests_the_name_and_returns_the_path() {
+    let path = PathBuf::from("/out/board.png");
+    let suggested = Arc::new(Mutex::new(None));
+    let dialog = FakeSaveDialog {
+        answer: Some(path.clone()),
+        suggested: Arc::clone(&suggested),
+    };
+    let mut picker = Picker::with_dialog(Box::new(dialog), || {});
+    assert!(picker.ask_save(
+        Purpose::CanvasExport,
+        Some(PathBuf::from("/out")),
+        "board.png".to_owned(),
+    ));
+    assert_eq!(
+        wait_for_answer(&mut picker),
+        (Purpose::CanvasExport, Some(path))
+    );
+    assert_eq!(
+        suggested.lock().expect("suggestion lock").as_deref(),
+        Some("board.png")
+    );
+}
+
+#[test]
+fn the_fake_save_value_answers_an_export_save() {
+    let path = PathBuf::from("/fake/board.png");
+    let mut picker = Picker::from_env_value(None, None, Some(path.clone().into_os_string()), || {});
+    picker.ask_save(Purpose::CanvasExport, None, "board.png".to_owned());
+    assert_eq!(
+        wait_for_answer(&mut picker),
+        (Purpose::CanvasExport, Some(path))
     );
 }

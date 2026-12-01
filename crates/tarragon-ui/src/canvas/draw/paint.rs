@@ -5,7 +5,7 @@ use egui::{Color32, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec
 use super::{CanvasDrawingRow, DrawingDrag, DrawingKind, Tool};
 
 /// The half-angle of the arrow head, in radians.
-const HEAD_TURN: f32 = 0.45;
+pub const HEAD_TURN: f32 = 0.45;
 
 /// Paint one drawing row inside the scene layer.
 pub(in crate::canvas) fn paint_drawing(ui: &Ui, row: &CanvasDrawingRow) {

@@ -10,6 +10,7 @@ mod geometry;
 mod paint;
 
 use geometry::{corners_bounds, drawing_hit, gap, points_bounds, smooth_stroke};
+pub use paint::HEAD_TURN as ARROW_HEAD_TURN;
 pub(super) use paint::{paint_drag, paint_drawing};
 
 /// The arrow head length as a multiple of the stroke width.
@@ -17,8 +18,9 @@ const HEAD_SCALE: f32 = 4.0;
 /// The shortest arrow head, in scene points.
 const HEAD_MIN: f32 = 10.0;
 
-/// The length an arrow head reaches back from its tip.
-fn head_length(width: f32) -> f32 {
+/// The length an arrow head reaches back from its tip, in scene points.
+#[must_use]
+pub fn head_length(width: f32) -> f32 {
     (width * HEAD_SCALE).max(HEAD_MIN)
 }
 

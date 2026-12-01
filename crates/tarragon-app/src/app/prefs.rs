@@ -22,7 +22,7 @@ pub(super) const SETTLE_ID: &str = "prefs_settle_frames";
 
 mod open;
 
-pub(super) use open::ask_dialog;
+pub(super) use open::{ask_dialog, ask_save_dialog};
 #[cfg(test)]
 mod open_tests;
 mod purge;
@@ -40,6 +40,9 @@ impl App {
                 MenuEvent::OpenFolder => {
                     let start = sidebar::home_dir();
                     open::ask_dialog(ctx, Purpose::OpenFolder, start);
+                }
+                MenuEvent::ExportCanvas(scale) => {
+                    self.begin_canvas_export(ctx, scale.factor());
                 }
             }
         }

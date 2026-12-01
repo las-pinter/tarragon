@@ -53,6 +53,20 @@ pub(crate) fn ask_dialog(ctx: &Context, purpose: Purpose, start: Option<PathBuf>
         .ask(purpose, start)
 }
 
+/// Open a save dialog for `purpose` at `start`, suggesting `file_name`.
+/// Returns false when another dialog is still waiting for its answer.
+pub(crate) fn ask_save_dialog(
+    ctx: &Context,
+    purpose: Purpose,
+    start: Option<PathBuf>,
+    file_name: String,
+) -> bool {
+    shared(ctx)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .ask_save(purpose, start, file_name)
+}
+
 impl App {
     /// Act on the answer of the dialog, if one arrived. A cancel changes
     /// nothing.
@@ -74,6 +88,8 @@ impl App {
                 .set_cache_dir(path.to_string_lossy().into_owned()),
             (Purpose::CanvasStrip, Some(path)) => self.set_strip_folder(Some(path)),
             (Purpose::CanvasRelink, Some(path)) => self.relink_canvas_item(ctx, &path),
+            (Purpose::CanvasExport, Some(path)) => self.start_canvas_export(ctx, path),
+            (Purpose::CanvasExport, None) => self.canvas_export_pending = None,
             (Purpose::CanvasRelink, None) => {
                 self.canvas_relink = None;
                 self.shell.canvas_mut().set_notice(None);

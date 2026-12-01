@@ -27,6 +27,10 @@ impl Dialog for FakeDialog {
     fn pick(&self, _start: Option<&Path>) -> Option<PathBuf> {
         self.0.clone()
     }
+
+    fn save_file(&self, _start: Option<&Path>, _file_name: &str) -> Option<PathBuf> {
+        self.0.clone()
+    }
 }
 
 /// Put a picker over a fake dialog into the context. The receiver gets one
@@ -208,6 +212,36 @@ fn a_cancelled_cache_browse_leaves_the_field_alone() {
     rig.click("Save", false);
     let read = Settings::new(&rig.app.db).get(SettingKey::CacheDir);
     assert_eq!(read.expect("read"), SettingValue::None);
+}
+
+#[test]
+fn the_export_dialog_answer_writes_the_png() {
+    let mut rig = Rig::new(&[], &[], 9);
+    rig.app.create_canvas(&rig.ctx);
+    {
+        let open = rig.app.canvas.as_mut().expect("the canvas opens");
+        open.document.edit(|canvas| {
+            canvas.items.push(tarragon_canvas::Item {
+                transform: tarragon_canvas::Transform::new([0.0, 0.0], [40.0, 30.0]),
+                locked: false,
+                kind: tarragon_canvas::ItemKind::Rect {
+                    ink: tarragon_canvas::Ink {
+                        rgba: [255, 0, 0, 255],
+                    },
+                    width: 2.0,
+                },
+            });
+        });
+    }
+    let destination = rig.dir.0.join("board.png");
+    let answered = install(&rig, Some(destination.clone()));
+    rig.app.begin_canvas_export(&rig.ctx, 1.0);
+    take_answer(&mut rig, &answered);
+    frames_until(&mut rig, "the export writes the PNG", |app| {
+        destination.is_file() && app.shell.canvas().notice() == Some("Exported board.png")
+    });
+    let written = image::open(&destination).expect("the PNG decodes");
+    assert!(written.width() >= 40 && written.height() >= 30);
 }
 
 #[test]

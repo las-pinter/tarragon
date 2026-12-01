@@ -324,7 +324,7 @@ pub(super) fn item_bounds(item: &Item) -> Rect {
 
 /// The texture UVs for an item: its crop window, with a flipped axis
 /// reversed so the display mirrors.
-fn row_uv(transform: &Transform) -> Rect {
+pub(super) fn row_uv(transform: &Transform) -> Rect {
     let (x, y, width, height) = match transform.crop {
         Some(crop) => (crop.x, crop.y, crop.width, crop.height),
         None => (0.0, 0.0, 1.0, 1.0),

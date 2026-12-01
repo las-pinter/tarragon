@@ -2,7 +2,10 @@
 
 use egui::{Align2, Color32, CornerRadius, FontId, Ui, vec2};
 
-use super::{CanvasTextRow, STICKY_PAD, STICKY_POINTS, STICKY_RADIUS, TextKind, scene_font};
+use super::{
+    CanvasTextRow, STICKY_PAD, STICKY_POINTS, STICKY_RADIUS, STICKY_TINT_ALPHA, TextKind,
+    scene_font,
+};
 
 /// Paint one text item or note inside the scene layer. The item under edit
 /// hides its painted copy, so the editor alone shows it.
@@ -17,8 +20,12 @@ pub(in crate::canvas) fn paint_text(ui: &Ui, row: &CanvasTextRow, editing: Optio
             painter.text(row.rect.min, Align2::LEFT_TOP, &row.text, font, row.ink);
         }
         TextKind::Sticky => {
-            let background =
-                Color32::from_rgba_unmultiplied(row.ink.r(), row.ink.g(), row.ink.b(), 40);
+            let background = Color32::from_rgba_unmultiplied(
+                row.ink.r(),
+                row.ink.g(),
+                row.ink.b(),
+                STICKY_TINT_ALPHA,
+            );
             painter.rect_filled(row.rect, CornerRadius::same(STICKY_RADIUS), background);
             let wrap = (row.rect.width() - 2.0 * STICKY_PAD).max(1.0);
             let font = FontId::proportional(STICKY_POINTS);

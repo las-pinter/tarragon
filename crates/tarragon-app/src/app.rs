@@ -24,6 +24,7 @@ use crate::data_dir;
 use crate::filtering;
 use crate::folder_counts::FolderCounts;
 use crate::instance::Guard;
+use crate::links::Links;
 use crate::logging::LogControl;
 use crate::logging::ring::LogRing;
 use crate::logview::LogCache;
@@ -160,6 +161,8 @@ pub struct App {
     canvas_relink: Option<(usize, String)>,
     /// The selected canvas item indices, in ascending order.
     canvas_selection: Vec<usize>,
+    /// The URL image cache and its download worker.
+    canvas_links: Links,
 }
 
 impl App {
@@ -220,6 +223,7 @@ impl App {
         shell.preview_mut().set_max_multi_preview(max_multi_preview);
         let data_root = data_dir::data_root(path);
         let canvas_store = CanvasStore::new(&data_root, Arc::clone(&db));
+        let canvas_links = Links::new(&data_root);
         let canvas_generation = thumbs.generation();
         let canvas_strip = StripState::with_picked(read_override(&db));
         let crash_path = startup
@@ -273,6 +277,7 @@ impl App {
             canvas_strip,
             canvas_relink: None,
             canvas_selection: Vec::new(),
+            canvas_links,
         };
         // The tile menu offers the canvases before the Canvases view is
         // opened.

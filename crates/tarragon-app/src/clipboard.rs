@@ -1,4 +1,5 @@
-//! Copy files to the system clipboard and read files from it.
+//! Copy files to the system clipboard, read files from it, and read pasted
+//! text.
 //!
 //! The work goes through `arboard` on Linux, Windows, and macOS. One thread
 //! owns the clipboard for the whole run and serves the requests one at a time:
@@ -70,6 +71,15 @@ pub fn read_files() -> Result<Vec<PathBuf>, ClipboardError> {
     ask(Request::Read, ANSWER_TIMEOUT)
 }
 
+/// Read the text on the clipboard, or none when it holds no text.
+///
+/// # Errors
+///
+/// Returns the errors of [`read_files`].
+pub fn read_text() -> Result<Option<String>, ClipboardError> {
+    ask(Request::ReadText, ANSWER_TIMEOUT)
+}
+
 /// Drop the clipboard handle and end the clipboard thread. The app calls it
 /// at exit. It waits at most [`ANSWER_TIMEOUT`]. A later copy or paste starts
 /// a new thread.
@@ -131,6 +141,7 @@ fn send_and_wait<T>(
 enum Request {
     Copy(Vec<PathBuf>, Sender<Result<(), ClipboardError>>),
     Read(Sender<Result<Vec<PathBuf>, ClipboardError>>),
+    ReadText(Sender<Result<Option<String>, ClipboardError>>),
 }
 
 /// What the clipboard thread does with the system clipboard. Tests use a fake.
@@ -139,6 +150,8 @@ trait Backend {
     fn set_files(&mut self, paths: &[PathBuf]) -> Result<(), ClipboardError>;
     /// Read the files on the clipboard.
     fn files(&mut self) -> Result<Vec<PathBuf>, ClipboardError>;
+    /// Read the text on the clipboard.
+    fn text(&mut self) -> Result<Option<String>, ClipboardError>;
 }
 
 /// Makes the backend on the clipboard thread. It runs again on the next
@@ -210,6 +223,9 @@ fn serve(incoming: &Receiver<Request>, mut make: MakeBackend) {
             Request::Read(answer) => {
                 let _ = answer.send(clipboard.files());
             }
+            Request::ReadText(answer) => {
+                let _ = answer.send(clipboard.text());
+            }
         }
     }
 }
@@ -221,6 +237,9 @@ fn answer_with(request: Request, error: &ClipboardError) {
             let _ = answer.send(Err(error.clone()));
         }
         Request::Read(answer) => {
+            let _ = answer.send(Err(error.clone()));
+        }
+        Request::ReadText(answer) => {
             let _ = answer.send(Err(error.clone()));
         }
     }
@@ -252,6 +271,17 @@ impl Backend for Arboard {
             // No file list on the clipboard is not an error for a paste.
             Err(arboard::Error::ContentNotAvailable | arboard::Error::ConversionFailure) => {
                 Ok(Vec::new())
+            }
+            Err(other) => Err(map_error(other)),
+        }
+    }
+
+    fn text(&mut self) -> Result<Option<String>, ClipboardError> {
+        match self.0.get().text() {
+            Ok(text) => Ok(Some(text)),
+            // No text on the clipboard is not an error for a paste.
+            Err(arboard::Error::ContentNotAvailable | arboard::Error::ConversionFailure) => {
+                Ok(None)
             }
             Err(other) => Err(map_error(other)),
         }

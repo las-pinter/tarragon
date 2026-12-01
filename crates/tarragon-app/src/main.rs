@@ -22,6 +22,7 @@ mod filtering;
 mod folder_counts;
 mod framelog;
 mod instance;
+mod links;
 mod logging;
 mod logview;
 mod maintenance;

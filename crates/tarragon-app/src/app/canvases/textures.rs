@@ -7,11 +7,12 @@ use std::path::PathBuf;
 use eframe::egui::{ColorImage, Context, Rect, TextureOptions, pos2, vec2};
 use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
 use tarragon_core::tier::Tier;
-use tarragon_ui::canvas::CanvasImageRow;
+use tarragon_ui::canvas::{CanvasImageRow, RowStatus};
 use tarragon_ui::shell::Workspace;
 use tarragon_ui::texture_budget::{CANVAS_BUDGET_BYTES, TextureBudget};
 
 use super::{App, CanvasTexture};
+use crate::links::LinkState;
 use crate::pipeline::ErrorKind;
 
 /// The canvas requests the pipeline may hold at once. A full-tier image is
@@ -22,10 +23,15 @@ const IN_FLIGHT_LIMIT: usize = 3;
 /// for the canvas to reopen.
 const RETRY_LIMIT: u8 = 3;
 /// The room around the visible scene whose items still load, as a fraction of
-/// the visible size.
-const VISIBLE_MARGIN: f32 = 0.5;
+/// the visible size. The URL downloads use the same room.
+pub(super) const VISIBLE_MARGIN: f32 = 0.5;
 
 impl App {
+    /// The visible scene with the loading margin around it.
+    pub(crate) fn visible_with_margin(&self) -> Rect {
+        let visible = self.shell.canvas().visible_scene();
+        visible.expand2(visible.size() * VISIBLE_MARGIN)
+    }
     /// Drop the textures of the previous canvas; the next one asks for its own.
     pub(super) fn reset_canvas_textures(&mut self) {
         self.canvas_textures.clear();
@@ -42,6 +48,7 @@ impl App {
         for result in results {
             self.canvas_inflight.remove(&result.key);
             let key = result.key;
+            let dimensions = result.dimensions;
             let image = match result.image {
                 Ok(image) => image,
                 Err(error) => {
@@ -83,9 +90,10 @@ impl App {
                     tier: result.tier,
                 },
             );
-            for evicted in self.canvas_budget.insert(key, bytes) {
+            for evicted in self.canvas_budget.insert(key.clone(), bytes) {
                 self.canvas_textures.remove(&evicted);
             }
+            self.fit_links_for_path(&key, dimensions);
         }
         ctx.request_repaint();
     }
@@ -100,23 +108,31 @@ impl App {
         // The tier follows physical pixels, so a scaled display gets the
         // sharper tier it shows.
         let scale = self.shell.canvas().zoom() * ctx.pixels_per_point();
-        let visible = self.shell.canvas().visible_scene();
-        let visible = visible.expand2(visible.size() * VISIBLE_MARGIN);
+        let visible = self.visible_with_margin();
         let strip_visible = self.shell.canvas().visible_strip_paths().clone();
         // One entry per path, at the highest tier any part of the view wants.
         let mut wanted: HashMap<PathBuf, Tier> = HashMap::new();
         if let Some(open) = &self.canvas {
             for item in &open.document.canvas().items {
-                let ItemKind::Image {
-                    source: ImageSource::Path { path },
-                } = &item.kind
-                else {
-                    continue;
+                let path = match &item.kind {
+                    ItemKind::Image {
+                        source: ImageSource::Path { path },
+                    } => PathBuf::from(path),
+                    // A URL image renders from its cached file, once one is
+                    // downloaded.
+                    ItemKind::Image {
+                        source: ImageSource::Url { url },
+                    } => match self.canvas_links.state(url) {
+                        LinkState::Ready(downloaded) if downloaded.path.is_file() => {
+                            downloaded.path
+                        }
+                        _ => continue,
+                    },
+                    _ => continue,
                 };
                 if !item_bounds(item).intersects(visible) {
                     continue;
                 }
-                let path = PathBuf::from(path);
                 let target = wanted_tier(item, scale);
                 if self
                     .canvas_textures
@@ -196,18 +212,24 @@ impl App {
             return;
         };
         let on_canvas = self.shell.workspace() == Workspace::Canvases;
-        let visible = self.shell.canvas().visible_scene();
-        let visible = visible.expand2(visible.size() * VISIBLE_MARGIN);
+        let visible = self.visible_with_margin();
         let mut rows = Vec::new();
         let mut keys = HashSet::new();
         for (index, item) in open.document.canvas().items.iter().enumerate() {
-            let ItemKind::Image {
-                source: ImageSource::Path { path },
-            } = &item.kind
-            else {
+            let ItemKind::Image { source } = &item.kind else {
                 continue;
             };
-            let path = PathBuf::from(path);
+            let (path, url, state) = match source {
+                ImageSource::Path { path } => (PathBuf::from(path), None, None),
+                ImageSource::Url { url } => {
+                    let state = self.canvas_links.state(url);
+                    let path = match &state {
+                        LinkState::Ready(downloaded) => downloaded.path.clone(),
+                        _ => PathBuf::new(),
+                    };
+                    (path, Some(url.clone()), Some(state))
+                }
+            };
             let [x, y] = item.transform.pos;
             let [width, height] = item.transform.size;
             let show = on_canvas && item_bounds(item).intersects(visible);
@@ -217,16 +239,30 @@ impl App {
                 }
                 texture.handle.clone()
             });
-            keys.insert(path.clone());
+            if !path.as_os_str().is_empty() {
+                keys.insert(path.clone());
+            }
+            let status = if matches!(state, Some(LinkState::Failed(_))) {
+                RowStatus::Failed
+            } else if !path.as_os_str().is_empty() && self.canvas_missing.contains(&path) {
+                RowStatus::Missing
+            } else if matches!(state, Some(LinkState::Downloading | LinkState::Missing)) {
+                RowStatus::Pending
+            } else if self
+                .canvas_failed
+                .get(&path)
+                .is_some_and(|tries| *tries >= RETRY_LIMIT)
+            {
+                RowStatus::Failed
+            } else {
+                RowStatus::Ready
+            };
             rows.push(CanvasImageRow {
                 item: index,
-                missing: self.canvas_missing.contains(&path),
-                failed: self
-                    .canvas_failed
-                    .get(&path)
-                    .is_some_and(|tries| *tries >= RETRY_LIMIT),
+                status,
                 locked: item.locked,
                 path,
+                url,
                 rect: Rect::from_min_size(pos2(x, y), vec2(width, height)),
                 rotation: item.transform.rotation,
                 uv: row_uv(&item.transform),
@@ -278,7 +314,7 @@ pub(super) fn wanted_tier(item: &Item, scale: f32) -> Tier {
 }
 
 /// The box an item covers on the board, turned with the item.
-fn item_bounds(item: &Item) -> Rect {
+pub(super) fn item_bounds(item: &Item) -> Rect {
     let [x, y] = item.transform.pos;
     let [width, height] = item.transform.size;
     let center = pos2(x + width / 2.0, y + height / 2.0);

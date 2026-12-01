@@ -9,6 +9,29 @@ use super::{CanvasEvent, CanvasView, SelectionAction};
 use crate::theme::points;
 use crate::tokens;
 
+/// Whether this frame carries a paste event.
+///
+/// The windowing layer turns Ctrl+V into [`egui::Event::Paste`] and sends no
+/// key event for the V, so the shortcut reads the paste instead.
+fn took_paste(ui: &Ui) -> bool {
+    ui.input(|input| {
+        input
+            .events
+            .iter()
+            .any(|event| matches!(event, egui::Event::Paste(_)))
+    })
+}
+
+/// Whether the pointer rests on the board, so a paste belongs to it.
+fn pointer_on_board(ui: &Ui, board: Rect) -> bool {
+    ui.input(|input| {
+        input
+            .pointer
+            .latest_pos()
+            .is_some_and(|pos| board.contains(pos))
+    })
+}
+
 /// Take one fresh press of `key` held with exactly `modifiers`.
 ///
 /// A held key repeats, and a destructive shortcut must act once, so a repeat
@@ -87,6 +110,11 @@ impl CanvasView {
             self.push_change(CanvasEvent::Redo);
         } else if take_press(ui, Key::Z, Modifiers::COMMAND) {
             self.push_change(CanvasEvent::Undo);
+        }
+        if took_paste(ui) && pointer_on_board(ui, self.board_area) {
+            // Reading the clipboard changes nothing by itself, and an open
+            // editor keeps its text until the app answers.
+            self.events.push(CanvasEvent::PasteLink);
         }
         if self.selection.is_empty() {
             return;

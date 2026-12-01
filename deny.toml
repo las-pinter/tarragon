@@ -4,6 +4,17 @@ yanked = "deny"
 unmaintained = "workspace"
 unsound = "workspace"
 
+# The dependency graph covers the platforms Tarragon ships. The HTTPS
+# verifier carries a wasm-only root bundle (`webpki-root-certs`) whose
+# CDLA-Permissive-2.0 license is off the allowlist; no shipped build includes
+# it, so the graph names the desktop targets instead of every target.
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+]
+
 [licenses]
 version = 2
 confidence-threshold = 0.8

@@ -14,7 +14,7 @@ use tarragon_ui::canvas::StripItem;
 use super::App;
 use crate::sidebar;
 
-mod drop;
+pub(super) mod drop;
 
 /// The settings key that holds the picked strip folder. Empty or absent means
 /// the strip follows the Gallery.

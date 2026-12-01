@@ -34,6 +34,8 @@ const ROTATE_HIT: f32 = 10.0;
 const CHIP_GAP: f32 = 24.0;
 /// The padding inside the info chip, in points.
 const CHIP_PAD: f32 = 6.0;
+/// The longest name the info chip shows, in characters.
+const CHIP_NAME_CHARS: usize = 40;
 /// How near zero a rotation must be to read as none in the info chip.
 const NO_ROTATION: f32 = 1e-4;
 
@@ -328,11 +330,26 @@ impl CanvasView {
 
     /// Paint the info chip of one selected image below its bottom-left corner.
     fn paint_chip(&self, painter: &Painter, row: &CanvasImageRow) {
-        let name = row
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let mut name = match &row.url {
+            // A link has no file name; its last segment names it.
+            Some(url) => url
+                .rsplit('/')
+                .next()
+                .unwrap_or(url)
+                .split(['?', '#'])
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
+            None => row
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        };
+        // A link segment has no file-system length limit.
+        if name.chars().count() > CHIP_NAME_CHARS {
+            name = name.chars().take(CHIP_NAME_CHARS).collect::<String>() + "…";
+        }
         let (rect, rotation) = self.frame_of(row);
         let size = format!("{:.0} × {:.0}", rect.width(), rect.height());
         let text = if rotation.abs() < NO_ROTATION {

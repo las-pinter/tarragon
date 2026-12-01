@@ -30,7 +30,8 @@ pub enum ImageSource {
         /// The path as text. A non-UTF-8 path cannot be stored.
         path: String,
     },
-    /// A URL source. The format stores it; nothing loads it yet.
+    /// A URL source. The link store downloads it once and the board shows
+    /// the stored file.
     Url {
         /// The URL text.
         url: String,
@@ -41,7 +42,7 @@ pub enum ImageSource {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ItemKind {
-    /// A picture, from a local path or, later, a URL.
+    /// A picture, from a local path or a URL.
     Image {
         /// The pixels to show.
         source: ImageSource,

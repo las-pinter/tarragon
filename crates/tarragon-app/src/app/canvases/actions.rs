@@ -212,6 +212,7 @@ impl App {
         if open.document.undo() {
             self.canvas_selection.clear();
             self.mark_canvas_edit();
+            self.refit_ready_links();
         }
     }
 
@@ -223,6 +224,7 @@ impl App {
         if open.document.redo() {
             self.canvas_selection.clear();
             self.mark_canvas_edit();
+            self.refit_ready_links();
         }
     }
 }

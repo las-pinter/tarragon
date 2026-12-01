@@ -40,9 +40,9 @@ impl Document {
 
     /// The number of changes applied since the canvas opened.
     ///
-    /// Every successful [`Self::edit`], [`Self::undo`], and [`Self::redo`]
-    /// moves it forward, so a caller that derives data from the canvas can
-    /// rebuild only when the number changes.
+    /// Every successful [`Self::edit`], [`Self::undo`], [`Self::redo`], and
+    /// [`Self::change_without_history`] moves it forward, so a caller that
+    /// derives data from the canvas can rebuild only when the number changes.
     #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
@@ -60,6 +60,14 @@ impl Document {
         }
         self.redo.clear();
         edit(&mut self.canvas);
+    }
+
+    /// Change the canvas without an undo step, for a derived change such as a
+    /// download settling an item's size. The revision moves so a caller
+    /// rebuilds its rows; the undo and redo lists stay as they are.
+    pub fn change_without_history(&mut self, change: impl FnOnce(&mut Canvas)) {
+        self.revision += 1;
+        change(&mut self.canvas);
     }
 
     /// Undo one step. Returns false when the history is empty.

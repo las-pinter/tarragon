@@ -117,7 +117,7 @@ fn aspect_of(db: &Database, path: &Path) -> f32 {
     clippy::cast_precision_loss,
     reason = "an image side is far below the f32 mantissa limit"
 )]
-fn aspect_of_size(width: u32, height: u32) -> f32 {
+pub(in crate::app::canvases) fn aspect_of_size(width: u32, height: u32) -> f32 {
     if height == 0 {
         UNKNOWN_ASPECT
     } else {

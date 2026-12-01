@@ -94,3 +94,22 @@ fn undo_then_redo_restores_the_same_canvas() {
     assert!(doc.redo());
     assert_eq!(doc.canvas(), &after_two);
 }
+
+#[test]
+fn a_change_without_history_is_not_an_undo_step() {
+    let mut doc = Document::new(Canvas::default());
+    doc.edit(|canvas| push(canvas, "pasted"));
+    doc.edit(|canvas| push(canvas, "typed"));
+    assert!(doc.undo());
+    assert!(doc.can_redo(), "the undo left a redo step");
+
+    let revision = doc.revision();
+    doc.change_without_history(|canvas| push(canvas, "fitted"));
+    assert_eq!(doc.revision(), revision + 1, "the rows see the change");
+    assert!(doc.can_redo(), "the redo step survives");
+    assert_eq!(note(doc.canvas()), "pasted");
+
+    // The next undo still takes the previous user edit, not the adjust.
+    assert!(doc.undo());
+    assert_eq!(doc.canvas().items, []);
+}

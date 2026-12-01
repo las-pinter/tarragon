@@ -16,10 +16,11 @@ const TEMP_PREFIX: &str = ".tarragon-export-";
 pub(crate) fn save(image: &RgbaImage, destination: &Path) -> Result<(), Failure> {
     let temp = temp_path(destination);
     let (width, height) = image.dimensions();
-    let rgb: Vec<u8> = image
-        .pixels()
-        .flat_map(|pixel| [pixel.0[0], pixel.0[1], pixel.0[2]])
-        .collect();
+    let capacity = width as usize * height as usize * 3;
+    let mut rgb: Vec<u8> = Vec::with_capacity(capacity);
+    for pixel in image.pixels() {
+        rgb.extend_from_slice(&pixel.0[..3]);
+    }
     if let Err(error) = image::save_buffer_with_format(
         &temp,
         &rgb,

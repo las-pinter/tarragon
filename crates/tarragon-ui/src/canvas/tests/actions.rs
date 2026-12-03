@@ -40,7 +40,7 @@ fn key_frame(
 #[test]
 fn the_delete_key_removes_the_selection() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     let events = key_frame(&ctx, &mut view, Key::Delete, Modifiers::NONE);
@@ -53,7 +53,7 @@ fn the_delete_key_removes_the_selection() {
 #[test]
 fn ctrl_d_duplicates_the_selection() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     let events = key_frame(&ctx, &mut view, Key::D, Modifiers::COMMAND);
@@ -66,7 +66,7 @@ fn ctrl_d_duplicates_the_selection() {
 #[test]
 fn the_bracket_keys_send_back_and_bring_front() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     let back = key_frame(&ctx, &mut view, Key::OpenBracket, Modifiers::NONE);
@@ -84,7 +84,7 @@ fn the_bracket_keys_send_back_and_bring_front() {
 #[test]
 fn ctrl_z_undoes_and_ctrl_shift_z_redoes() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     // Undo works with an empty selection.
     let undo = key_frame(&ctx, &mut view, Key::Z, Modifiers::COMMAND);
     assert!(undo.contains(&CanvasEvent::Undo), "{undo:?}");
@@ -102,7 +102,7 @@ fn a_shortcut_takes_its_modifiers_from_the_key_event() {
     // Under X11 the input state can still show no modifiers in the frame that
     // carries the press, so the key event alone must decide.
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, vec![press(Key::D, Modifiers::COMMAND)]);
@@ -119,7 +119,7 @@ fn a_shortcut_takes_its_modifiers_from_the_key_event() {
 #[test]
 fn the_toolbar_shows_its_actions_only_with_a_selection() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     let empty: Vec<String> = painted(&draw(&ctx, &mut view, Vec::new()))
         .into_iter()
@@ -148,7 +148,7 @@ fn the_toolbar_shows_its_actions_only_with_a_selection() {
 #[test]
 fn a_toolbar_button_raises_its_action() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());
@@ -174,7 +174,7 @@ fn a_toolbar_button_raises_its_action() {
 #[test]
 fn a_toolbar_click_commits_the_open_editor() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());
@@ -250,7 +250,7 @@ fn draw_with_field(
 #[test]
 fn a_focused_text_field_keeps_the_canvas_shortcuts() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     let mut text = String::new();
@@ -274,7 +274,7 @@ fn a_focused_text_field_keeps_the_canvas_shortcuts() {
 #[test]
 fn a_window_over_the_board_keeps_the_canvas_shortcuts() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     view.set_keys_blocked(true);
@@ -287,7 +287,7 @@ fn a_window_over_the_board_keeps_the_canvas_shortcuts() {
 #[test]
 fn a_held_shortcut_acts_once() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, vec![press(Key::D, Modifiers::COMMAND)]);

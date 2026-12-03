@@ -47,6 +47,12 @@ impl CanvasView {
         }
         let area = ui.available_rect_before_wrap();
         self.board_area = area;
+        if !self.has_canvas() {
+            // Only the card and a strip drop act: no tools, minimap, or zoom.
+            self.empty_board(ui, area);
+            self.finish_strip_drag(ui);
+            return;
+        }
         let scene = Scene::new()
             .zoom_range(Rangef::new(MIN_ZOOM, MAX_ZOOM))
             .drag_pan_buttons(DragPanButtons::MIDDLE);

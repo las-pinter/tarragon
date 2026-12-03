@@ -3,14 +3,14 @@
 use egui::{Event, Key, Modifiers};
 
 use super::{
-    CanvasEvent, CanvasView, ItemTransform, drag, draw, painted, press, primary, rotated_row,
-    screen_of, selectable_row, transform_event,
+    CanvasEvent, ItemTransform, drag, draw, painted, press, primary, rotated_row, screen_of,
+    selectable_row, transform_event,
 };
 
 #[test]
 fn a_click_on_an_item_selects_it() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     draw(&ctx, &mut view, Vec::new());
     let at = screen_of(&view, [50.0, 40.0]);
@@ -37,7 +37,7 @@ fn a_click_on_an_item_selects_it() {
 #[test]
 fn a_shift_click_adds_to_the_selection() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     draw(&ctx, &mut view, Vec::new());
     let at = screen_of(&view, [50.0, 40.0]);
@@ -71,7 +71,7 @@ fn a_shift_click_adds_to_the_selection() {
 #[test]
 fn a_click_on_the_empty_board_clears_the_selection() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     draw(&ctx, &mut view, Vec::new());
     let at = screen_of(&view, [600.0, 400.0]);
@@ -92,7 +92,7 @@ fn a_click_on_the_empty_board_clears_the_selection() {
 #[test]
 fn a_drag_on_the_empty_board_selects_the_items_it_covers() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![
         selectable_row(0, [0.0, 0.0], [100.0, 80.0]),
         selectable_row(1, [400.0, 0.0], [100.0, 80.0]),
@@ -124,7 +124,7 @@ fn a_drag_on_the_empty_board_selects_the_items_it_covers() {
 #[test]
 fn a_single_selection_paints_the_info_chip() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![rotated_row(
         0,
         "art.png",
@@ -148,7 +148,7 @@ fn a_single_selection_paints_the_info_chip() {
 #[test]
 fn a_space_held_drag_selects_nothing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     draw(&ctx, &mut view, Vec::new());
     let from = screen_of(&view, [-50.0, -50.0]);
@@ -182,7 +182,7 @@ fn a_space_held_drag_selects_nothing() {
 #[test]
 fn a_band_selects_a_rotated_item_only_over_its_turned_box() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     // Turned a quarter turn, the 100 x 20 frame covers x 40..60, y -40..60;
     // its unrotated frame covers x 0..100, y 0..20.
     view.set_images(vec![rotated_row(
@@ -220,7 +220,7 @@ fn a_band_selects_a_rotated_item_only_over_its_turned_box() {
 #[test]
 fn a_band_ignores_a_rotated_item_outside_its_turned_frame() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     // A 100 x 100 frame turned 45 degrees about (50, 50) is a diamond whose
     // top-left edge is the line x + y = 100 - 100 / sqrt(2) (~29.3). Its
     // axis-aligned box reaches about -20.7, so a corner band inside the box
@@ -259,7 +259,7 @@ fn a_band_ignores_a_rotated_item_outside_its_turned_frame() {
 #[test]
 fn a_band_selects_a_rotated_item_it_covers() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     // The same 45-degree diamond; a band from (0, 0) to (100, 100) runs
     // through it, so a regression that ignored every turned frame would fail.
     view.set_images(vec![rotated_row(
@@ -296,7 +296,7 @@ fn a_band_selects_a_rotated_item_it_covers() {
 #[test]
 fn dragging_a_selected_item_moves_it() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());
@@ -325,7 +325,7 @@ fn the_release_frame_paints_the_selection_at_the_new_place() {
     // The app applies the move after this frame; the chrome must not flash
     // back to the old place meanwhile.
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![rotated_row(
         0,
         "art.png",
@@ -371,7 +371,7 @@ fn a_locked_item_does_not_move() {
     let mut row = selectable_row(0, [0.0, 0.0], [100.0, 80.0]);
     row.locked = true;
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![row]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());
@@ -387,7 +387,7 @@ fn a_locked_item_does_not_move() {
 #[test]
 fn dragging_a_corner_resizes_the_item() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());
@@ -411,7 +411,7 @@ fn dragging_a_corner_resizes_the_item() {
 #[test]
 fn a_shift_corner_drag_keeps_the_aspect() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());
@@ -445,7 +445,7 @@ fn dragging_the_rotate_handle_turns_the_item() {
     // The rotate handle sits this many screen points above the top edge.
     const ROTATE_GAP: f32 = 28.0;
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());
@@ -468,7 +468,7 @@ fn a_shift_rotation_snaps_to_15_degrees() {
     // The rotate handle sits this many screen points above the top edge.
     const ROTATE_GAP: f32 = 28.0;
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());
@@ -507,7 +507,7 @@ fn a_shift_rotation_snaps_to_15_degrees() {
 #[test]
 fn dragging_moves_the_whole_selection() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![
         selectable_row(0, [0.0, 0.0], [100.0, 80.0]),
         selectable_row(1, [300.0, 0.0], [100.0, 80.0]),
@@ -534,7 +534,7 @@ fn dragging_moves_the_whole_selection() {
 #[test]
 fn a_corner_press_without_a_drag_changes_nothing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());
@@ -605,7 +605,7 @@ fn a_locked_item_does_not_resize() {
     let mut row = selectable_row(0, [0.0, 0.0], [100.0, 80.0]);
     row.locked = true;
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![row]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());

@@ -7,6 +7,7 @@ mod backdrop;
 pub(crate) mod busy;
 pub mod canvas;
 pub mod crash_card;
+mod empty_card;
 pub mod filter_bar;
 mod fonts;
 pub mod gallery;

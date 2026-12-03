@@ -88,7 +88,7 @@ fn circle_center(shapes: &[egui::epaint::ClippedShape], fill: egui::Color32) -> 
 #[test]
 fn the_tool_keys_switch_the_tool() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     assert_eq!(view.tool(), Tool::Text);
     key_frame(&ctx, &mut view, Key::N);
@@ -100,7 +100,7 @@ fn the_tool_keys_switch_the_tool() {
 #[test]
 fn a_space_press_pans_instead_of_placing_text() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     assert_eq!(view.tool(), Tool::Text);
     // Space goes down first; the next frame presses the primary button on the
@@ -121,7 +121,7 @@ fn a_space_press_pans_instead_of_placing_text() {
 #[test]
 fn an_off_screen_text_row_paints_nothing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     // One frame settles the visible scene around the test board.
     draw(&ctx, &mut view, Vec::new());
     view.set_texts(vec![text_row(
@@ -142,7 +142,7 @@ fn an_off_screen_text_row_paints_nothing() {
 #[test]
 fn a_text_row_at_the_visible_edge_still_paints() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     // Half the text sits beyond the edge.
     let center = view.scene.max + egui::vec2(10.0, 10.0);
@@ -164,7 +164,7 @@ fn a_text_row_at_the_visible_edge_still_paints() {
 #[test]
 fn a_text_row_paints_its_text() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_texts(vec![text_row(
         0,
         "Forest spirits",
@@ -185,7 +185,7 @@ fn a_text_row_paints_its_text() {
 #[test]
 fn a_sticky_note_paints_a_tinted_box() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     let mut row = text_row(
         0,
         "Keep the palette cold",
@@ -223,7 +223,7 @@ fn a_note_wraps_its_text_inside_the_box() {
         }
     }
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     let long = "Keep the palette cold, and warm accents only on the lanterns";
     view.set_texts(vec![text_row(
         0,
@@ -243,7 +243,7 @@ fn a_note_wraps_its_text_inside_the_box() {
 #[test]
 fn the_text_tool_places_and_commits_a_label() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [-200.0, -200.0]);
@@ -269,7 +269,7 @@ fn the_text_tool_places_and_commits_a_label() {
 #[test]
 fn a_click_on_an_existing_text_edits_it() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_texts(vec![text_row(
         3,
         "Old",
@@ -297,7 +297,7 @@ fn a_click_on_an_existing_text_edits_it() {
 #[test]
 fn escape_cancels_an_edit() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [0.0, 0.0]);
     view.type_text("Never");
@@ -309,7 +309,7 @@ fn escape_cancels_an_edit() {
 #[test]
 fn an_empty_text_commits_nothing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [0.0, 0.0]);
     let events = key_frame(&ctx, &mut view, Key::Enter);
@@ -320,7 +320,7 @@ fn an_empty_text_commits_nothing() {
 #[test]
 fn an_empty_edit_of_an_existing_item_asks_to_remove_it() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_texts(vec![text_row(
         3,
         "Old",
@@ -348,7 +348,7 @@ fn an_empty_edit_of_an_existing_item_asks_to_remove_it() {
 #[test]
 fn a_canvas_switch_commits_the_open_editor() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_rows(vec![super::row("Board")]);
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [10.0, 10.0]);
@@ -374,7 +374,7 @@ fn a_canvas_switch_commits_the_open_editor() {
 #[test]
 fn the_app_can_commit_an_open_editor() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [10.0, 10.0]);
@@ -396,7 +396,7 @@ fn the_app_can_commit_an_open_editor() {
 #[test]
 fn a_window_over_the_board_keeps_the_editor_keys() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [10.0, 10.0]);
     view.type_text("Hidden");
@@ -415,7 +415,7 @@ fn the_size_and_ink_choices_reach_the_commit() {
     let ctx = crate::test_support::context();
     // No fade-in, so the swatch colours match exactly.
     ctx.all_styles_mut(|style| style.animation_time = 0.0);
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     // The choices paint from the second frame.
     draw(&ctx, &mut view, Vec::new());
@@ -452,7 +452,7 @@ fn the_size_and_ink_choices_reach_the_commit() {
 #[test]
 fn a_canvas_switch_closes_the_editor() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [0.0, 0.0]);
     view.type_text("Cue");
@@ -465,7 +465,7 @@ fn a_canvas_switch_closes_the_editor() {
 #[test]
 fn a_press_on_the_panel_keeps_the_editor() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [0.0, 0.0]);
     view.type_text("Keep");
@@ -498,7 +498,7 @@ fn a_press_on_the_panel_keeps_the_editor() {
 fn changing_the_ink_keeps_the_editor_open() {
     let ctx = crate::test_support::context();
     ctx.all_styles_mut(|style| style.animation_time = 0.0);
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [0.0, 0.0]);
     view.type_text("Tint");
@@ -537,7 +537,7 @@ fn changing_the_ink_keeps_the_editor_open() {
 #[test]
 fn the_bar_switches_the_tool() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     let text = super::text_rect(&ctx, &mut view, "Text").center();
     draw(
@@ -562,7 +562,7 @@ fn the_bar_switches_the_tool() {
 #[test]
 fn a_size_choice_reaches_an_open_editor() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [0.0, 0.0]);
     view.type_text("Big");
@@ -593,7 +593,7 @@ fn a_size_choice_reaches_an_open_editor() {
 fn a_swatch_click_keeps_the_keyboard() {
     let ctx = crate::test_support::context();
     ctx.all_styles_mut(|style| style.animation_time = 0.0);
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [0.0, 0.0]);
     view.type_text("Tint");
@@ -625,7 +625,7 @@ fn a_swatch_click_keeps_the_keyboard() {
 #[test]
 fn a_document_action_closes_the_editor() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_texts(vec![text_row(
         0,
         "Old",
@@ -668,7 +668,7 @@ fn a_document_action_closes_the_editor() {
 fn text_paints_in_item_order() {
     let ctx = crate::test_support::context();
     // An image under a text: the placeholder paints first, the text after.
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_texts(vec![text_row(
         1,
@@ -684,7 +684,7 @@ fn text_paints_in_item_order() {
     );
 
     // A text under an image: the text paints first.
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_texts(vec![text_row(
         0,
         "Zed",
@@ -739,7 +739,7 @@ fn text_after_placeholder(shapes: &[egui::epaint::ClippedShape]) -> bool {
 #[test]
 fn an_outside_click_commits_and_places_nothing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::T);
     click(&ctx, &mut view, [0.0, 0.0]);
     view.type_text("One");
@@ -758,7 +758,7 @@ fn an_outside_click_commits_and_places_nothing() {
 #[test]
 fn the_sticky_tool_places_a_note() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     key_frame(&ctx, &mut view, Key::N);
     click(&ctx, &mut view, [0.0, 0.0]);
     view.type_text("Note");
@@ -779,7 +779,7 @@ fn the_sticky_tool_places_a_note() {
 #[test]
 fn a_text_tool_keeps_the_selection_still() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     key_frame(&ctx, &mut view, Key::T);

@@ -22,6 +22,7 @@ pub(super) mod actions;
 pub(super) mod board;
 pub(super) mod crop;
 pub(super) mod draw;
+pub(super) mod empty;
 pub(super) mod geometry;
 pub(super) mod gesture;
 pub(super) mod list;

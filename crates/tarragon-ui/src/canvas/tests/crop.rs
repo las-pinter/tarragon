@@ -2,7 +2,7 @@
 
 use egui::{Event, Key, Modifiers};
 
-use super::{CanvasEvent, CanvasView, draw, painted, press, primary, selectable_row, text_rect};
+use super::{CanvasEvent, draw, painted, press, primary, selectable_row, text_rect};
 
 /// The dimming colour crop mode paints outside the window.
 const DIM: egui::Color32 = egui::Color32::from_black_alpha(120);
@@ -18,7 +18,7 @@ fn crop_event(events: &[CanvasEvent]) -> Option<(usize, tarragon_canvas::Crop)> 
 #[test]
 fn a_double_click_enters_crop_mode() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     draw(&ctx, &mut view, Vec::new());
     let at = super::screen_of(&view, [50.0, 40.0]);
@@ -40,7 +40,7 @@ fn a_double_click_enters_crop_mode() {
 #[test]
 fn a_locked_image_does_not_enter_crop_mode() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     let mut row = selectable_row(0, [0.0, 0.0], [100.0, 80.0]);
     row.locked = true;
     view.set_images(vec![row]);
@@ -64,7 +64,7 @@ fn a_locked_image_does_not_enter_crop_mode() {
 #[test]
 fn leaving_crop_with_a_click_moves_nothing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     draw(&ctx, &mut view, Vec::new());
@@ -115,7 +115,7 @@ fn leaving_crop_with_a_click_moves_nothing() {
 #[test]
 fn an_undo_leaves_crop_mode() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.enter_crop(0);
 
@@ -127,7 +127,7 @@ fn an_undo_leaves_crop_mode() {
 #[test]
 fn a_crop_drag_reports_the_window() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     draw(&ctx, &mut view, Vec::new());
     view.enter_crop(0);
@@ -147,7 +147,7 @@ fn a_crop_drag_reports_the_window() {
 #[test]
 fn a_crop_drag_keeps_the_minimum_size() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     draw(&ctx, &mut view, Vec::new());
     view.enter_crop(0);
@@ -165,7 +165,7 @@ fn a_crop_drag_keeps_the_minimum_size() {
 #[test]
 fn enter_leaves_crop_mode_without_a_crop() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     draw(&ctx, &mut view, Vec::new());
     view.enter_crop(0);
@@ -180,7 +180,7 @@ fn enter_leaves_crop_mode_without_a_crop() {
 #[test]
 fn enter_keeps_a_window_key_with_crop_mode_on() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.enter_crop(0);
     view.set_keys_blocked(true);
@@ -197,7 +197,7 @@ fn enter_keeps_a_window_key_with_crop_mode_on() {
 #[test]
 fn a_click_outside_leaves_crop_mode() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     draw(&ctx, &mut view, Vec::new());
     view.enter_crop(0);
@@ -218,7 +218,7 @@ fn a_click_outside_leaves_crop_mode() {
 #[test]
 fn a_press_on_the_side_panel_leaves_crop_mode() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     draw(&ctx, &mut view, Vec::new());
     view.enter_crop(0);
@@ -240,7 +240,7 @@ fn a_press_on_the_side_panel_leaves_crop_mode() {
 #[test]
 fn the_toolbar_crop_button_enters_crop_mode() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.set_selection(&[0]);
     // The area's first frame only measures it.
@@ -264,7 +264,7 @@ fn the_toolbar_crop_button_enters_crop_mode() {
 #[test]
 fn the_toolbar_hides_crop_without_a_single_selection() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![
         selectable_row(0, [0.0, 0.0], [100.0, 80.0]),
         selectable_row(1, [200.0, 0.0], [100.0, 80.0]),
@@ -284,7 +284,7 @@ fn the_toolbar_hides_crop_without_a_single_selection() {
 
 #[test]
 fn crop_mode_clears_on_a_canvas_switch() {
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.enter_crop(0);
     view.reset_gesture();
@@ -294,7 +294,7 @@ fn crop_mode_clears_on_a_canvas_switch() {
 #[test]
 fn a_crop_paints_the_dimmed_window() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.enter_crop(0);
     draw(&ctx, &mut view, Vec::new());
@@ -342,7 +342,7 @@ fn a_crop_paints_the_dimmed_window() {
 #[test]
 fn the_crop_outline_is_at_the_screen_crop() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.enter_crop(0);
     // The area's first frame only measures it; the drag then paints.
@@ -385,7 +385,7 @@ fn a_stored_crop_fills_the_frame_in_crop_mode() {
     // The board paints the stored crop stretched across the frame, so the
     // chrome for it is the frame edge: no dim and no inner window.
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![cropped_row(egui::Rect::from_min_max(
         egui::pos2(0.25, 0.25),
         egui::pos2(0.75, 0.75),
@@ -408,7 +408,7 @@ fn a_stored_crop_fills_the_frame_in_crop_mode() {
 #[test]
 fn a_second_crop_composes_with_the_shown_window() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![cropped_row(egui::Rect::from_min_max(
         egui::pos2(0.25, 0.25),
         egui::pos2(0.75, 0.75),
@@ -431,7 +431,7 @@ fn a_second_crop_composes_with_the_shown_window() {
 #[test]
 fn a_flipped_crop_maps_through_the_texture_rect() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     // The texture window is reversed by the flip, so the visible left half is
     // the texture's right half.
     view.set_images(vec![cropped_row(egui::Rect::from_min_max(
@@ -455,7 +455,7 @@ fn a_flipped_crop_maps_through_the_texture_rect() {
 #[test]
 fn a_space_drag_in_crop_mode_sets_no_crop() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_images(vec![selectable_row(0, [0.0, 0.0], [100.0, 80.0])]);
     view.enter_crop(0);
     draw(&ctx, &mut view, Vec::new());
@@ -484,7 +484,7 @@ fn a_space_drag_in_crop_mode_sets_no_crop() {
 #[test]
 fn a_locked_image_over_another_does_not_enter_crop_mode() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     let bottom = selectable_row(0, [0.0, 0.0], [100.0, 80.0]);
     let mut top = selectable_row(1, [0.0, 0.0], [100.0, 80.0]);
     top.locked = true;

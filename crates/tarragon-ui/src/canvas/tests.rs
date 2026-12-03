@@ -991,6 +991,7 @@ mod actions;
 mod crop;
 mod draw;
 mod empty;
+mod ghost;
 mod list;
 mod selection;
 mod sidebar;

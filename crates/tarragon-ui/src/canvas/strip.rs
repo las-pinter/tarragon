@@ -5,6 +5,7 @@ use egui::{
     CornerRadius, CursorIcon, Id, Popup, Pos2, Rect, RichText, ScrollArea, Sense, Ui, Vec2, vec2,
 };
 
+use super::ghost::StripDrag;
 use super::{CanvasEvent, CanvasView, StripItem};
 use crate::tokens;
 
@@ -166,8 +167,16 @@ impl CanvasView {
                 egui::StrokeKind::Inside,
             );
         }
-        if response.drag_started() {
-            self.dragging = Some(item.path.clone());
+        if response.drag_started()
+            && let Some(pointer) = ui.input(|input| input.pointer.press_origin())
+        {
+            self.fading = None;
+            self.dragging = Some(StripDrag::new(
+                item.path.clone(),
+                item.texture.clone(),
+                rect,
+                pointer,
+            ));
         }
         if response.dragged() {
             drag_outline(painter, rect);

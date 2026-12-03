@@ -132,6 +132,7 @@ impl CanvasView {
         self.draw_input(ui, &response);
         self.crop_input(ui, &response);
         self.selection_input(ui, &response);
+        self.double_click_edit(ui, &response);
         self.board_menu(ui, &response);
         self.paint_selection(ui, area);
         self.paint_crop(ui, area);

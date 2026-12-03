@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Context, FontId, Pos2, Rect, pos2, vec2};
 use image::RgbaImage;
-use tarragon_ui::canvas::{STICKY_PAD, STICKY_POINTS};
+use tarragon_ui::canvas::{STICKY_PAD, STICKY_POINTS, label_wrap};
 
 use super::raster::{blend, pixel_range, pixel_rect};
 use super::{Scene, SceneItem};
@@ -31,8 +31,9 @@ pub(super) fn prepare(scene: &Scene, item: &SceneItem, ctx: &Context) -> Option<
             ink,
         } => {
             let font = FontId::proportional(points * scene.scale);
-            let galley =
-                ctx.fonts_mut(|fonts| fonts.layout(text.clone(), font, *ink, f32::INFINITY));
+            // A label wraps at its frame, as the board paints it.
+            let wrap = label_wrap(rect.width()) * scene.scale;
+            let galley = ctx.fonts_mut(|fonts| fonts.layout(text.clone(), font, *ink, wrap));
             Some(TextDraw {
                 galley,
                 origin: scene.to_pixels(rect.min),

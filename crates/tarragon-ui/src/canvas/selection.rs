@@ -1,7 +1,7 @@
 //! The board selection: primary-click selection of every item kind, the
 //! rubber band, the move gesture for every kind, the image resize and rotate
 //! gestures, and the selection chrome (frames, corner handles, the rotate
-//! handle, and the info chip).
+//! handle, and the info chip, painted by [`super::chrome`]).
 //!
 //! Input is read from raw primary-pointer state and the scene point under the
 //! pointer, because an egui drag only starts after its own threshold. Painting
@@ -11,38 +11,21 @@
 //! The view uses `tarragon-canvas` for the turned-frame hit test and for the
 //! resize and rotation math, so it stays in step with the model.
 
-use egui::{
-    Color32, CornerRadius, FontId, Id, Key, LayerId, Order, Painter, Pos2, Rect, Response, Stroke,
-    StrokeKind, Ui, Vec2,
-};
+use egui::{Key, Pos2, Rect, Response, Ui};
 use tarragon_canvas::{Handle, Transform};
 
 use super::geometry::corners_of;
 use super::gesture::Gesture;
 use super::{CanvasImageRow, CanvasView, ItemTransform};
-use crate::tokens;
 
 /// The side of a selection handle, in points.
-const HANDLE_SIZE: f32 = 8.0;
+pub(super) const HANDLE_SIZE: f32 = 8.0;
 /// How near a corner handle a press must be to resize, in points.
 const HANDLE_HIT: f32 = 7.0;
 /// The gap from an item's top edge to the rotate handle, in points.
-const ROTATE_GAP: f32 = 28.0;
-/// The radius of the rotate handle, in points.
-const ROTATE_RADIUS: f32 = 6.0;
+pub(super) const ROTATE_GAP: f32 = 28.0;
 /// How near the rotate handle a press must be, in points.
 const ROTATE_HIT: f32 = 10.0;
-/// The gap between an item's corner and its info chip, in points.
-const CHIP_GAP: f32 = 24.0;
-/// The padding inside the info chip, in points.
-const CHIP_PAD: f32 = 6.0;
-/// The longest name the info chip shows, in characters.
-const CHIP_NAME_CHARS: usize = 40;
-/// The room between a text or a drawing and its selection outline, in
-/// points.
-const OUTLINE_PAD: f32 = 4.0;
-/// How near zero a rotation must be to read as none in the info chip.
-const NO_ROTATION: f32 = 1e-4;
 
 impl CanvasView {
     /// Read primary clicks and drags on the board into selection and transform
@@ -97,8 +80,11 @@ impl CanvasView {
         }
         if down {
             if let (Some(gesture), Some(point)) = (&self.gesture, scene) {
-                self.preview = gesture
-                    .transforms(point, shift)
+                let mut transforms = gesture.transforms(point, shift);
+                if let Some(handle) = gesture.handle() {
+                    self.fit_label_resize(ui.ctx(), handle, &mut transforms);
+                }
+                self.preview = transforms
                     .into_iter()
                     .map(|transform| (transform.item, transform))
                     .collect();
@@ -111,7 +97,10 @@ impl CanvasView {
         if released {
             if let Some(gesture) = self.gesture.take() {
                 if let Some(point) = scene {
-                    let changes = gesture.changed(point, shift);
+                    let mut changes = gesture.changed(point, shift);
+                    if let Some(handle) = gesture.handle() {
+                        self.fit_label_resize(ui.ctx(), handle, &mut changes);
+                    }
                     if !changes.is_empty() {
                         // The app applies the event after this frame paints, so
                         // keep the rows at the new place until it republishes
@@ -160,16 +149,20 @@ impl CanvasView {
     /// The gesture a press at `point` starts, in scene points.
     fn gesture_at(&self, point: [f32; 2]) -> Option<Gesture> {
         let zoom = self.zoom.max(f32::EPSILON);
-        if let Some(row) = self.single_unlocked() {
-            let start = row_transform(row);
-            if let Some(handle) = self.corner_handle_at(row, point, HANDLE_HIT / zoom) {
+        if let Some(pick) = self.single_resizable() {
+            let frame = self.pick_frame(&pick);
+            let start = pick.start();
+            if let Some(handle) = corner_handle_at(frame, point, HANDLE_HIT / zoom) {
                 return Some(Gesture::resizing(start, handle, point));
             }
-            if near(
-                point,
-                self.rotate_handle(row, ROTATE_GAP / zoom),
-                ROTATE_HIT / zoom,
-            ) {
+            // Only a picture turns.
+            if pick.is_image()
+                && near(
+                    point,
+                    rotate_handle(frame, ROTATE_GAP / zoom),
+                    ROTATE_HIT / zoom,
+                )
+            {
                 return Some(Gesture::rotating(start, point));
             }
         }
@@ -197,43 +190,6 @@ impl CanvasView {
             .iter()
             .find(|row| self.selection.contains(&row.item))?;
         (!row.locked).then_some(row)
-    }
-
-    /// The corner handle a press at `point` grabs, within `tolerance`.
-    fn corner_handle_at(
-        &self,
-        row: &CanvasImageRow,
-        point: [f32; 2],
-        tolerance: f32,
-    ) -> Option<Handle> {
-        let corners = self.frame_corners(row);
-        let handles = [
-            Handle::TopLeft,
-            Handle::TopRight,
-            Handle::BottomRight,
-            Handle::BottomLeft,
-        ];
-        handles
-            .into_iter()
-            .zip(corners)
-            .find_map(|(handle, corner)| (near(point, corner, tolerance)).then_some(handle))
-    }
-
-    /// The scene point of the rotate handle, above the item's top edge.
-    fn rotate_handle(&self, row: &CanvasImageRow, gap: f32) -> [f32; 2] {
-        let corners = self.frame_corners(row);
-        let top = midpoint(corners[0], corners[1]);
-        let (rect, _) = self.frame_of(row);
-        let centre = [rect.center().x, rect.center().y];
-        let direction = unit(top, centre);
-        [top[0] + direction[0] * gap, top[1] + direction[1] * gap]
-    }
-
-    /// The turned corners of an item's frame, using the preview when a gesture
-    /// is on.
-    fn frame_corners(&self, row: &CanvasImageRow) -> [[f32; 2]; 4] {
-        let (rect, rotation) = self.frame_of(row);
-        corners_of(rect, rotation)
     }
 
     /// The frame of an item: its preview rect and rotation, else the row's.
@@ -277,133 +233,6 @@ impl CanvasView {
             area.y + (point[1] - centre.y) * zoom,
         )
     }
-
-    /// Paint the selection frames, handles, rotate handle, info chip, and
-    /// selection rectangle above the board, at a constant screen size.
-    pub(super) fn paint_selection(&self, ui: &Ui, area: Rect) {
-        if self.selection.is_empty() && self.drag_select.is_none() {
-            return;
-        }
-        if self.crop.is_some() {
-            // Crop mode shows only its own chrome.
-            return;
-        }
-        let layer = LayerId::new(Order::Foreground, Id::new("tarragon-canvas-selection"));
-        let painter = ui.ctx().layer_painter(layer).with_clip_rect(area);
-        let stroke = Stroke::new(2.0, tokens::CORAL_BRIGHT);
-        let single = if self.selection.len() == 1 {
-            self.images
-                .iter()
-                .find(|row| self.selection.contains(&row.item))
-        } else {
-            None
-        };
-        for pick in self.selected_picks() {
-            let (rect, rotation) = self.pick_frame(&pick);
-            let super::pick::Shape::Image(row) = pick.shape else {
-                // A text or a drawing shows its box, with room for its line.
-                let outline = Rect::from_two_pos(
-                    self.scene_to_screen([rect.min.x, rect.min.y]),
-                    self.scene_to_screen([rect.max.x, rect.max.y]),
-                )
-                .expand(OUTLINE_PAD);
-                painter.rect_stroke(outline, CornerRadius::ZERO, stroke, StrokeKind::Outside);
-                continue;
-            };
-            let corners: Vec<Pos2> = corners_of(rect, rotation)
-                .iter()
-                .map(|point| self.scene_to_screen(*point))
-                .collect();
-            painter.add(egui::Shape::convex_polygon(
-                corners.clone(),
-                Color32::TRANSPARENT,
-                stroke,
-            ));
-            if let Some(single) = single
-                && single.item == row.item
-                && !row.locked
-            {
-                for corner in &corners {
-                    painter.rect_filled(
-                        Rect::from_center_size(*corner, Vec2::splat(HANDLE_SIZE)),
-                        CornerRadius::ZERO,
-                        tokens::TEXT_PRIMARY,
-                    );
-                }
-                // The rotate handle sits above the top edge on a short stem.
-                let top = midpoint_pos(corners[0], corners[1]);
-                let centre = midpoint_pos(corners[0], corners[2]);
-                let direction = unit_pos(top, centre);
-                let handle = top + direction * ROTATE_GAP;
-                painter.line_segment([top, handle], Stroke::new(1.5, tokens::CORAL_BRIGHT));
-                painter.circle_filled(handle, ROTATE_RADIUS, tokens::TEXT_PRIMARY);
-                painter.circle_stroke(
-                    handle,
-                    ROTATE_RADIUS,
-                    Stroke::new(1.5, tokens::CORAL_BRIGHT),
-                );
-            }
-            if single.is_some_and(|single| single.item == row.item) {
-                self.paint_chip(&painter, row);
-            }
-        }
-        if let Some((from, to)) = self.drag_select {
-            let band = Rect::from_two_pos(self.scene_to_screen(from), self.scene_to_screen(to));
-            painter.rect_stroke(band, CornerRadius::ZERO, stroke, StrokeKind::Inside);
-        }
-    }
-
-    /// Paint the info chip of one selected image below its bottom-left corner.
-    fn paint_chip(&self, painter: &Painter, row: &CanvasImageRow) {
-        let mut name = match &row.url {
-            // A link has no file name; its last segment names it.
-            Some(url) => url
-                .rsplit('/')
-                .next()
-                .unwrap_or(url)
-                .split(['?', '#'])
-                .next()
-                .unwrap_or_default()
-                .to_owned(),
-            None => row
-                .path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-        };
-        // A link segment has no file-system length limit.
-        if name.chars().count() > CHIP_NAME_CHARS {
-            name = name.chars().take(CHIP_NAME_CHARS).collect::<String>() + "…";
-        }
-        let (rect, rotation) = self.frame_of(row);
-        let size = format!("{:.0} × {:.0}", rect.width(), rect.height());
-        let text = if rotation.abs() < NO_ROTATION {
-            format!("{name}  {size}")
-        } else {
-            let degrees = rotation.to_degrees();
-            format!("{name}  {degrees:.0}° · {size}")
-        };
-        let galley = painter.layout_no_wrap(
-            text,
-            FontId::proportional(tokens::SIZE_CAPTION),
-            tokens::TEXT_PRIMARY,
-        );
-        // Anchor to the turned bottom-left corner, so the chip follows
-        // rotation and never meets the toolbar above the frame.
-        let corner = self.scene_to_screen(corners_of(rect, rotation)[3]);
-        let at = Pos2::new(corner.x, corner.y + CHIP_GAP);
-        let chip = Rect::from_min_size(at, galley.size() + Vec2::splat(2.0 * CHIP_PAD));
-        painter.rect_filled(
-            chip,
-            CornerRadius::same(tokens::RADIUS_M),
-            tokens::BG_TERTIARY,
-        );
-        painter.galley(
-            chip.min + Vec2::splat(CHIP_PAD),
-            galley,
-            tokens::TEXT_PRIMARY,
-        );
-    }
 }
 
 /// The item as the model sees it, for the turned-frame hit test.
@@ -421,16 +250,6 @@ fn row_model(row: &CanvasImageRow) -> Transform {
 /// Whether `point`, in scene points, falls inside the item's turned frame.
 pub(super) fn row_contains(row: &CanvasImageRow, point: [f32; 2]) -> bool {
     row_model(row).contains(point)
-}
-
-/// The transform an item starts a gesture from.
-fn row_transform(row: &CanvasImageRow) -> ItemTransform {
-    ItemTransform {
-        item: row.item,
-        pos: [row.rect.min.x, row.rect.min.y],
-        size: [row.rect.width(), row.rect.height()],
-        rotation: row.rotation,
-    }
 }
 
 /// Whether the turned frame of `row` meets the axis-aligned `band`, in scene
@@ -484,13 +303,25 @@ fn near(a: [f32; 2], b: [f32; 2], tolerance: f32) -> bool {
     dx * dx + dy * dy <= tolerance * tolerance
 }
 
-/// The midpoint of two screen points.
-fn midpoint_pos(a: Pos2, b: Pos2) -> Pos2 {
-    Pos2::new(a.x.midpoint(b.x), a.y.midpoint(b.y))
+/// The corner handle of `frame` a press at `point` grabs, within `tolerance`.
+fn corner_handle_at(frame: (Rect, f32), point: [f32; 2], tolerance: f32) -> Option<Handle> {
+    let handles = [
+        Handle::TopLeft,
+        Handle::TopRight,
+        Handle::BottomRight,
+        Handle::BottomLeft,
+    ];
+    handles
+        .into_iter()
+        .zip(corners_of(frame.0, frame.1))
+        .find_map(|(handle, corner)| near(point, corner, tolerance).then_some(handle))
 }
 
-/// The unit vector from `from` to `to`, in screen points.
-fn unit_pos(to: Pos2, from: Pos2) -> Vec2 {
-    let delta = to - from;
-    delta / delta.length().max(f32::EPSILON)
+/// The scene point of the rotate handle, `gap` above the frame's top edge.
+fn rotate_handle(frame: (Rect, f32), gap: f32) -> [f32; 2] {
+    let corners = corners_of(frame.0, frame.1);
+    let top = midpoint(corners[0], corners[1]);
+    let centre = [frame.0.center().x, frame.0.center().y];
+    let direction = unit(top, centre);
+    [top[0] + direction[0] * gap, top[1] + direction[1] * gap]
 }

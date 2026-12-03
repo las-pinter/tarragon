@@ -20,6 +20,7 @@ use crate::tokens;
 
 pub(super) mod actions;
 pub(super) mod board;
+pub(super) mod chrome;
 pub(super) mod crop;
 pub(super) mod draw;
 pub(super) mod empty;
@@ -37,6 +38,7 @@ pub(super) mod text;
 
 pub use draw::{ARROW_HEAD_TURN, CanvasDrawingRow, DrawingKind, head_length};
 pub use geometry::turned_bounds;
+pub use text::fit::label_wrap;
 pub use text::{
     CanvasTextRow, STICKY_PAD, STICKY_POINTS, STICKY_RADIUS, STICKY_TINT_ALPHA, TextKind, Tool,
     scene_font,
@@ -202,6 +204,14 @@ pub enum CanvasEvent {
         ink: [u8; 4],
         /// The text.
         text: String,
+    },
+    /// The selection toolbar set the size preset of the selected labels;
+    /// carries each label's new frame, measured at that size.
+    SetTextSize {
+        /// The preset.
+        size: tarragon_canvas::TextSize,
+        /// Each label's new frame.
+        frames: Vec<ItemTransform>,
     },
     /// Undo one step.
     Undo,

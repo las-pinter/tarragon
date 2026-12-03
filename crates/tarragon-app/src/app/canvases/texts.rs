@@ -2,8 +2,8 @@
 //! edit the app records.
 
 use eframe::egui::{Rect, pos2, vec2};
-use tarragon_canvas::{Ink, Item, ItemKind, Transform};
-use tarragon_ui::canvas::{CanvasTextRow, TextKind, ink_color};
+use tarragon_canvas::{Ink, Item, ItemKind, TextSize, Transform};
+use tarragon_ui::canvas::{CanvasTextRow, ItemTransform, TextKind, ink_color};
 
 use super::App;
 
@@ -112,6 +112,39 @@ impl App {
             };
             open.document.edit(|canvas| canvas.items.push(item));
         }
+        self.mark_canvas_edit();
+    }
+
+    /// Set the size preset of the labels among `frames` and give each its
+    /// new frame, as one undo step. A locked label and any other kind are
+    /// left alone.
+    pub(super) fn apply_text_size(&mut self, size: TextSize, frames: &[ItemTransform]) {
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        let items = &open.document.canvas().items;
+        let labels: Vec<&ItemTransform> = frames
+            .iter()
+            .filter(|frame| {
+                items
+                    .get(frame.item)
+                    .is_some_and(|item| !item.locked && matches!(item.kind, ItemKind::Text { .. }))
+            })
+            .collect();
+        if labels.is_empty() {
+            return;
+        }
+        open.document.edit(|canvas| {
+            for frame in &labels {
+                if let Some(item) = canvas.items.get_mut(frame.item)
+                    && let ItemKind::Text { size: preset, .. } = &mut item.kind
+                {
+                    *preset = size;
+                    item.transform.pos = frame.pos;
+                    item.transform.size = frame.size;
+                }
+            }
+        });
         self.mark_canvas_edit();
     }
 }

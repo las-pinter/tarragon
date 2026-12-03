@@ -147,3 +147,28 @@ fn the_export_writes_through_a_temp_file() {
     assert!(left.is_empty(), "no temp file stays");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_label_wraps_at_its_frame_as_the_board_paints_it() {
+    // At 24 points one line stands about 30 points tall; a frame 70 wide
+    // breaks "Hello wide world" onto three lines.
+    let item = SceneItem::Text {
+        rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(70.0, 100.0)),
+        text: "Hello wide world".to_owned(),
+        points: 24.0,
+        ink: tarragon_ui::tokens::TEXT_PRIMARY,
+    };
+    let bounds = scene_bounds(std::slice::from_ref(&item)).expect("the label has bounds");
+    let scene = Scene {
+        items: vec![item],
+        bounds,
+        scale: 1.0,
+    };
+
+    let image = compose_images(&scene, &[], &text_context());
+
+    let board = tarragon_ui::tokens::BG_PRIMARY.to_array();
+    let below_first_line =
+        (40..image.height()).any(|y| (0..image.width()).any(|x| pixel(&image, x, y) != board));
+    assert!(below_first_line, "the label stayed on one line");
+}

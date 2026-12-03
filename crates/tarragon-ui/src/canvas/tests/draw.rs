@@ -72,7 +72,7 @@ fn added(events: Vec<CanvasEvent>) -> (ItemKind, [f32; 2], [f32; 2]) {
 #[test]
 fn the_drawing_tool_keys_switch_the_tool() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     for (key, tool) in [
         (Key::H, Tool::Pan),
         (Key::P, Tool::Pen),
@@ -90,7 +90,7 @@ fn the_drawing_tool_keys_switch_the_tool() {
 #[test]
 fn a_pen_drag_stores_a_smoothed_stroke() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::P);
     press_at(&ctx, &mut view, [0.0, 0.0]);
@@ -114,7 +114,7 @@ fn a_pen_drag_stores_a_smoothed_stroke() {
 #[test]
 fn an_arrow_drag_stores_its_ends() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::A);
     press_at(&ctx, &mut view, [10.0, 20.0]);
@@ -141,7 +141,7 @@ fn an_arrow_drag_stores_its_ends() {
 #[test]
 fn a_line_drag_stores_its_ends() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::L);
     press_at(&ctx, &mut view, [10.0, 20.0]);
@@ -196,7 +196,7 @@ fn the_ink_choice_reaches_a_stroke() {
     let ctx = crate::test_support::context();
     // No fade-in, so the swatch colours match exactly.
     ctx.all_styles_mut(|style| style.animation_time = 0.0);
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::P);
     draw(&ctx, &mut view, Vec::new());
@@ -228,7 +228,7 @@ fn a_line_drag_paints_a_preview() {
         shapes.iter().any(|clipped| walk(&clipped.shape, ink))
     }
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::L);
     press_at(&ctx, &mut view, [10.0, 20.0]);
@@ -243,7 +243,7 @@ fn a_line_drag_paints_a_preview() {
 #[test]
 fn a_rect_drag_stores_the_rectangle() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::R);
     press_at(&ctx, &mut view, [20.0, 30.0]);
@@ -262,7 +262,7 @@ fn a_rect_drag_stores_the_rectangle() {
 #[test]
 fn a_tiny_shape_drag_stores_nothing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::R);
     press_at(&ctx, &mut view, [20.0, 30.0]);
@@ -284,7 +284,7 @@ fn stroke_row(item: usize, points: Vec<[f32; 2]>) -> CanvasDrawingRow {
 #[test]
 fn the_eraser_removes_the_topmost_drawing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     view.set_drawings(vec![
         stroke_row(3, vec![[0.0, 0.0], [100.0, 0.0]]),
@@ -326,7 +326,7 @@ fn the_eraser_removes_the_topmost_drawing() {
 #[test]
 fn a_release_outside_the_board_finishes_the_drag() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::P);
     press_at(&ctx, &mut view, [0.0, 0.0]);
@@ -370,7 +370,7 @@ fn a_release_outside_the_board_finishes_the_drag() {
 #[test]
 fn the_eraser_tolerance_is_a_screen_distance() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     view.set_drawings(vec![stroke_row(0, vec![[0.0, 0.0], [100.0, 0.0]])]);
     let area = view.board_area;
@@ -415,7 +415,7 @@ fn the_eraser_tolerance_is_a_screen_distance() {
 #[test]
 fn a_space_press_draws_nothing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::P);
     draw(&ctx, &mut view, vec![press(Key::Space, Modifiers::NONE)]);
@@ -438,7 +438,7 @@ fn the_width_choice_reaches_a_stroke() {
     let ctx = crate::test_support::context();
     // No fade-in, so the choices paint from the second frame.
     ctx.all_styles_mut(|style| style.animation_time = 0.0);
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     draw(&ctx, &mut view, Vec::new());
     key_frame(&ctx, &mut view, Key::P);
     draw(&ctx, &mut view, Vec::new());
@@ -491,7 +491,7 @@ fn a_short_arrow_frame_reaches_its_barbs() {
 #[test]
 fn an_off_screen_stroke_paints_nothing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     // One frame settles the visible scene around the test board.
     draw(&ctx, &mut view, Vec::new());
     view.set_drawings(vec![stroke_row(
@@ -516,7 +516,7 @@ fn an_off_screen_stroke_paints_nothing() {
 #[test]
 fn a_stroke_row_paints_its_path() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = super::open_view();
     view.set_drawings(vec![stroke_row(0, vec![[0.0, 0.0], [50.0, 20.0]])]);
     let shapes = draw(&ctx, &mut view, Vec::new());
     let painted_path = shapes.iter().any(|clipped| {

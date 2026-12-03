@@ -6,6 +6,7 @@ use std::time::Duration;
 use egui::{Context, Event, Id, Modifiers, PointerButton, Pos2};
 
 use super::*;
+use crate::canvas::SaveState;
 use crate::gallery::SEARCH_DEBOUNCE;
 use crate::grid::GridItem;
 use crate::shell::MenuEvent;
@@ -440,6 +441,7 @@ fn the_canvases_bar_paints_the_export_button_and_the_gallery_does_not() {
     apply_theme(&ctx);
     let mut shell = Shell::new();
     shell.set_workspace(Workspace::Canvases);
+    shell.canvas_mut().set_save_state(SaveState::Saved);
     draw(&ctx, &mut shell);
     let canvases = ctx.run_ui(input(), |ui| shell.show(ui));
     assert!(
@@ -464,6 +466,7 @@ fn the_export_button_takes_the_designs_raised_look_and_height() {
     apply_theme(&ctx);
     let mut shell = Shell::new();
     shell.set_workspace(Workspace::Canvases);
+    shell.canvas_mut().set_save_state(SaveState::Saved);
     draw(&ctx, &mut shell);
     let output = ctx.run_ui(input(), |ui| shell.show(ui));
     let text = text_rect(&output, "Export PNG");
@@ -495,6 +498,7 @@ fn the_export_menu_reports_the_chosen_scale() {
     apply_theme(&ctx);
     let mut shell = Shell::new();
     shell.set_workspace(Workspace::Canvases);
+    shell.canvas_mut().set_save_state(SaveState::Saved);
     draw(&ctx, &mut shell);
     let first = ctx.run_ui(input(), |ui| shell.show(ui));
     let button = text_rect(&first, "Export PNG").center();
@@ -532,4 +536,21 @@ fn a_menu_button_lights_up_under_the_pointer() {
     let centre = text_rect(&output, "File").center();
     output.drop_without_applying_deltas();
     assert_eq!(file_menu_look(Some(centre)), (tokens::TEXT_PRIMARY, true));
+}
+
+#[test]
+fn the_canvases_bar_hides_export_while_no_canvas_is_open() {
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    shell.set_workspace(Workspace::Canvases);
+    draw(&ctx, &mut shell);
+
+    let output = ctx.run_ui(input(), |ui| shell.show(ui));
+
+    assert!(
+        !painted_text(&output).contains(&"Export PNG".to_owned()),
+        "Export shows with nothing to export"
+    );
+    output.drop_without_applying_deltas();
 }

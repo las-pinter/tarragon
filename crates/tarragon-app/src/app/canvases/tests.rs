@@ -265,7 +265,8 @@ fn a_change_is_written_once_the_autosave_debounce_passes() {
         .clone();
 
     assert!(
-        rig.app.drop_images([0.0, 0.0], vec![source.clone()]),
+        rig.app
+            .drop_images(&rig.ctx, [0.0, 0.0], vec![source.clone()]),
         "the drop adds an image"
     );
     assert_eq!(rig.app.shell.canvas().save_state(), SaveState::Unsaved);

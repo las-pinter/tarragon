@@ -1,19 +1,10 @@
 //! The rule that picks which empty card the gallery shows, and the card.
 
-mod icon;
-
-use egui::{Align, Label, RichText, Ui, UiBuilder};
+use egui::Ui;
 use tarragon_core::format::SUPPORTED_EXTENSIONS;
 
-use self::icon::folder_icon;
 use super::{Gallery, Scope};
-use crate::tokens;
-use crate::widgets::action_button;
-
-/// The width at which the hint wraps.
-const HINT_WIDTH: f32 = 440.0;
-/// The size of the big line.
-const BIG_SIZE: f32 = 15.0;
+use crate::empty_card::{self, Card, folder_icon};
 
 /// Which empty card the gallery shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,16 +55,15 @@ impl Gallery {
     /// Fill the grid area with the empty card for `kind`.
     pub(super) fn show_empty(&mut self, ui: &mut Ui, kind: EmptyKind) {
         let area = ui.available_size();
-        // Measure the column first, so the real pass can centre it. A child
-        // ui is used because a scope would move the parent cursor down.
-        let mut probe = ui.new_child(
-            UiBuilder::new()
-                .max_rect(ui.available_rect_before_wrap())
-                .sizing_pass()
-                .invisible(),
-        );
-        column(&mut probe, kind);
-        let height = probe.min_rect().height();
+        let (big, hint, button) = kind.text();
+        let card = Card {
+            icon: folder_icon,
+            big,
+            hint: &hint,
+            button,
+        };
+        // Measure the column first, so the real pass can centre it.
+        let height = empty_card::height(ui, &card);
         // The constant is not focusable, so no Tab stop. It is added before
         // the button, so the button keeps its own click.
         let sensor = ui.interact(
@@ -87,7 +77,7 @@ impl Gallery {
         let clicked = ui
             .allocate_ui(area, |ui| {
                 ui.add_space(((area.y - height) / 2.0).max(0.0));
-                column(ui, kind)
+                empty_card::column(ui, &card)
             })
             .inner;
         self.open_folder_requested |= clicked;
@@ -131,37 +121,4 @@ impl EmptyKind {
             ),
         }
     }
-}
-
-/// Draw the centred column. Return whether the button was clicked.
-fn column(ui: &mut Ui, kind: EmptyKind) -> bool {
-    let (big, hint, button) = kind.text();
-    ui.vertical_centered(|ui| {
-        ui.spacing_mut().item_spacing.y = tokens::SPACING_M;
-        folder_icon(ui);
-        // The labels are not selectable, so a click on the text reaches the
-        // card sensor under it.
-        ui.add(
-            Label::new(
-                RichText::new(big)
-                    .size(BIG_SIZE)
-                    .color(tokens::TEXT_SECONDARY),
-            )
-            .selectable(false),
-        );
-        ui.scope(|ui| {
-            ui.set_max_width(HINT_WIDTH.min(ui.available_width()));
-            ui.add(
-                Label::new(
-                    RichText::new(hint)
-                        .size(tokens::SIZE_CAPTION)
-                        .color(tokens::TEXT_SECONDARY),
-                )
-                .halign(Align::Center)
-                .selectable(false),
-            );
-        });
-        button.is_some_and(|label| action_button(ui, label).clicked())
-    })
-    .inner
 }

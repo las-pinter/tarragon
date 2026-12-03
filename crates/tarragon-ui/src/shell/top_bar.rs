@@ -121,7 +121,9 @@ impl Shell {
             return;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if self.workspace == Workspace::Canvases {
+            // Export needs an open canvas.
+            if self.workspace == Workspace::Canvases && self.canvas.save_state() != SaveState::None
+            {
                 export_menu(ui, &mut self.menu_events);
                 ui.add_space(tokens::SPACING_XS);
             }

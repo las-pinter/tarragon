@@ -1,4 +1,4 @@
-//! The dashed folder icon of the empty card.
+//! The dashed icons of the empty card: a folder and a board.
 
 use egui::epaint::Shape;
 use egui::{Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
@@ -21,7 +21,7 @@ const ICON_STROKE: f32 = 2.0;
 const ARC_STEPS: u8 = 4;
 
 /// Draw the dashed folder icon: a rounded box with a tab at the top left.
-pub(super) fn folder_icon(ui: &mut Ui) {
+pub(crate) fn folder_icon(ui: &mut Ui) {
     let size = vec2(ICON_SIZE.x, ICON_SIZE.y + TAB_SIZE.y);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let stroke = Stroke::new(ICON_STROKE, tokens::SURFACE_HIGHLIGHT);
@@ -47,6 +47,18 @@ pub(super) fn folder_icon(ui: &mut Ui) {
     // Start at the bottom left so the open path has no bottom edge.
     tab_path.rotate_right(1);
     dashed(ui.painter(), &tab_path, stroke);
+}
+
+/// Draw the dashed board icon: a rounded box as wide as the folder.
+pub(crate) fn board_icon(ui: &mut Ui) {
+    // As tall as the folder with its tab, so both cards line up the same.
+    let size = vec2(ICON_SIZE.x, ICON_SIZE.y + TAB_SIZE.y);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let stroke = Stroke::new(ICON_STROKE, tokens::SURFACE_HIGHLIGHT);
+    let body = rect.shrink(ICON_STROKE / 2.0);
+    let mut path = rounded_path(body, f32::from(tokens::RADIUS_M), [true; 4]);
+    path.push(path[0]);
+    dashed(ui.painter(), &path, stroke);
 }
 
 /// Paint `path` as dashes.

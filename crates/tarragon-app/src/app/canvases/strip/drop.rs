@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use eframe::egui::Context;
+
 use tarragon_canvas::{Document, ImageSource, Item, ItemKind, Placement, Transform, drop_grid};
 use tarragon_core::format::is_supported;
 use tarragon_core::path_key::path_key;
@@ -19,9 +21,13 @@ const UNKNOWN_ASPECT: f32 = 1.0;
 const APPEND_GAP: f32 = 24.0;
 
 impl App {
-    /// Put the dropped files on the open canvas in a tidy grid at `at`.
+    /// Put the dropped files on the open canvas in a tidy grid at `at`. With
+    /// no canvas open, a drop that holds an image creates one first.
     /// Returns whether any file could be placed.
-    pub(crate) fn drop_images(&mut self, at: [f32; 2], paths: Vec<PathBuf>) -> bool {
+    pub(crate) fn drop_images(&mut self, ctx: &Context, at: [f32; 2], paths: Vec<PathBuf>) -> bool {
+        if self.canvas.is_none() && paths.iter().any(|path| placeable(path)) {
+            self.create_canvas(ctx);
+        }
         let Some((files, aspects)) = self.files_and_aspects(paths) else {
             return false;
         };
@@ -58,13 +64,7 @@ impl App {
     fn files_and_aspects(&self, paths: Vec<PathBuf>) -> Option<(Vec<PathBuf>, Vec<f32>)> {
         // No canvas open means no place for the files, and no header reads.
         self.canvas.as_ref()?;
-        let files: Vec<PathBuf> = paths
-            .into_iter()
-            .filter(|path| {
-                // A path that is not UTF-8 cannot be stored in a canvas.
-                path.is_file() && path.to_str().is_some() && is_supported(path)
-            })
-            .collect();
+        let files: Vec<PathBuf> = paths.into_iter().filter(|path| placeable(path)).collect();
         if files.is_empty() {
             return None;
         }
@@ -82,6 +82,12 @@ impl App {
         self.shell.canvas_mut().set_save_state(SaveState::Unsaved);
         true
     }
+}
+
+/// Whether `path` is an image file a canvas can hold. A path that is not
+/// UTF-8 cannot be stored in a canvas.
+fn placeable(path: &Path) -> bool {
+    path.is_file() && path.to_str().is_some() && is_supported(path)
 }
 
 /// The lowest edge of the canvas content, in scene points. A rotated item
@@ -346,5 +352,46 @@ mod tests {
             panic!("the drop puts an image item on the canvas");
         };
         assert_eq!(path, &source.to_string_lossy());
+    }
+
+    #[test]
+    fn a_drop_with_no_canvas_open_creates_one_and_places_the_image() {
+        use crate::app::preview_tests::Rig;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        let source = rig.dir.0.join("first.png");
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([40, 160, 90, 255]))
+            .save(&source)
+            .expect("write the image");
+
+        let placed = rig
+            .app
+            .drop_images(&rig.ctx, [10.0, 20.0], vec![source.clone()]);
+
+        assert!(placed);
+        let open = rig.app.canvas.as_ref().expect("a canvas was created");
+        assert_eq!(
+            open.path.file_stem().and_then(|stem| stem.to_str()),
+            Some("Canvas")
+        );
+        assert_eq!(open.document.canvas().items.len(), 1);
+    }
+
+    #[test]
+    fn a_drop_of_no_image_with_no_canvas_open_creates_none() {
+        use crate::app::preview_tests::Rig;
+
+        let mut rig = Rig::new(&[], &[], 1);
+        let text = rig.dir.0.join("notes.txt");
+        std::fs::write(&text, b"not an image").expect("write the file");
+
+        let placed = rig.app.drop_images(&rig.ctx, [0.0, 0.0], vec![text]);
+
+        assert!(!placed);
+        assert!(rig.app.canvas.is_none());
+        assert!(
+            rig.app.canvas_store.list().expect("list").is_empty(),
+            "no canvas file was made"
+        );
     }
 }

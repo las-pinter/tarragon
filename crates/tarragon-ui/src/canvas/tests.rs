@@ -11,6 +11,13 @@ use super::{
     SaveState, SelectionAction, StripItem,
 };
 
+/// A view with a canvas open, as the app leaves it after an open.
+fn open_view() -> CanvasView {
+    let mut view = CanvasView::new();
+    view.set_save_state(SaveState::Saved);
+    view
+}
+
 /// One frame of the view. The shapes stay; the texture deltas are dropped
 /// because the tests paint no images.
 fn draw(ctx: &Context, view: &mut CanvasView, events: Vec<Event>) -> Vec<ClippedShape> {
@@ -126,7 +133,7 @@ fn an_image_row_paints_its_texture_with_the_crop_uvs() {
         egui::TextureOptions::NEAREST,
     );
     let uv = Rect::from_min_max(egui::pos2(0.125, 0.125), egui::pos2(0.375, 0.375));
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_images(vec![image_row(0.0, uv, texture)]);
 
     let shapes = draw(&ctx, &mut view, Vec::new());
@@ -143,7 +150,7 @@ fn a_rotated_image_row_paints_a_mesh_with_the_crop_uvs() {
         egui::TextureOptions::NEAREST,
     );
     let uv = Rect::from_min_max(egui::pos2(0.125, 0.125), egui::pos2(0.375, 0.375));
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_images(vec![image_row(std::f32::consts::FRAC_PI_4, uv, texture)]);
 
     let shapes = draw(&ctx, &mut view, Vec::new());
@@ -161,7 +168,7 @@ fn an_off_screen_image_row_paints_nothing() {
         egui::TextureOptions::NEAREST,
     );
     let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     // One frame settles the visible scene around the test board.
     draw(&ctx, &mut view, Vec::new());
     let mut row = image_row(0.0, uv, texture);
@@ -184,7 +191,7 @@ fn an_image_row_at_the_visible_edge_still_paints() {
         egui::TextureOptions::NEAREST,
     );
     let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     draw(&ctx, &mut view, Vec::new());
     // Half the image sits beyond the edge.
     let center = view.scene.max + vec2(10.0, 10.0);
@@ -202,7 +209,7 @@ fn an_image_row_at_the_visible_edge_still_paints() {
 #[test]
 fn a_missing_image_shows_its_placeholder() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_images(vec![CanvasImageRow {
         item: 0,
         path: PathBuf::from("/refs/gone.png"),
@@ -225,7 +232,7 @@ fn a_missing_image_shows_its_placeholder() {
 #[test]
 fn a_missing_row_shows_a_relink_button_that_reports_the_item() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_images(vec![CanvasImageRow {
         item: 3,
         path: PathBuf::from("/refs/gone.png"),
@@ -253,7 +260,7 @@ fn a_missing_row_shows_a_relink_button_that_reports_the_item() {
 #[test]
 fn a_failed_row_offers_the_relink_button_too() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_images(vec![CanvasImageRow {
         item: 5,
         path: PathBuf::from("/refs/broken.png"),
@@ -282,7 +289,7 @@ fn a_failed_row_offers_the_relink_button_too() {
 #[test]
 fn a_url_row_that_still_downloads_says_loading() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_images(vec![CanvasImageRow {
         item: 4,
         path: PathBuf::new(),
@@ -305,7 +312,7 @@ fn a_url_row_that_still_downloads_says_loading() {
 #[test]
 fn a_failed_url_row_offers_retry_and_reports_the_item() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_images(vec![CanvasImageRow {
         item: 7,
         path: PathBuf::new(),
@@ -334,7 +341,7 @@ fn a_failed_url_row_offers_retry_and_reports_the_item() {
 #[test]
 fn ctrl_v_on_the_board_asks_the_app_to_paste() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     // The first frame records the board area.
     draw(&ctx, &mut view, Vec::new());
     let centre = view.board_area.center();
@@ -370,7 +377,7 @@ fn a_missing_image_hides_a_stale_texture() {
     let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
     let mut row = image_row(0.0, uv, texture);
     row.status = RowStatus::Missing;
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_images(vec![row]);
 
     let shapes = draw(&ctx, &mut view, Vec::new());
@@ -384,7 +391,7 @@ fn a_missing_image_hides_a_stale_texture() {
 #[test]
 fn a_row_click_selects_the_canvas_and_asks_to_open_it() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_rows(vec![row("Board"), row("Story")]);
     let at = text_rect(&ctx, &mut view, "Story").center();
     draw(&ctx, &mut view, crate::test_support::click(at));
@@ -397,7 +404,7 @@ fn a_row_click_selects_the_canvas_and_asks_to_open_it() {
 #[test]
 fn the_new_button_asks_for_a_canvas() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     let at = text_rect(&ctx, &mut view, "+").center();
     draw(&ctx, &mut view, crate::test_support::click(at));
     assert_eq!(view.take_events(), [CanvasEvent::New]);
@@ -406,7 +413,7 @@ fn the_new_button_asks_for_a_canvas() {
 #[test]
 fn a_missing_canvas_is_marked_in_the_list() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     let mut missing = row("Story");
     missing.missing = true;
     view.set_rows(vec![missing]);
@@ -421,7 +428,7 @@ fn a_missing_canvas_is_marked_in_the_list() {
 #[test]
 fn ctrl_one_shows_one_to_one_and_ctrl_zero_fits_the_board() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     draw(&ctx, &mut view, Vec::new());
     view.set_scene_rect(Rect::from_center_size(Pos2::ZERO, vec2(1000.0, 1000.0)));
 
@@ -449,7 +456,7 @@ fn fit_frames_the_items_away_from_the_origin() {
     use crate::canvas::geometry::corners_of;
 
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     draw(&ctx, &mut view, Vec::new());
     let far = Rect::from_min_size(Pos2::new(5000.0, 4000.0), vec2(200.0, 120.0));
     let rotation = std::f32::consts::FRAC_PI_4;
@@ -498,7 +505,7 @@ fn the_minimap_marker_fits_after_a_small_canvas_fits() {
     let ctx = crate::test_support::context();
     // No fade-in, so the marker paints its ink exactly.
     ctx.all_styles_mut(|style| style.animation_time = 0.0);
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     draw(&ctx, &mut view, Vec::new());
     view.set_images(vec![CanvasImageRow {
         item: 0,
@@ -530,7 +537,7 @@ fn the_minimap_marker_fits_after_a_small_canvas_fits() {
 #[test]
 fn the_zoom_stays_inside_the_range() {
     let area = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0));
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     for _ in 0..40 {
         view.zoom_by(1.25, area);
     }
@@ -544,7 +551,7 @@ fn the_zoom_stays_inside_the_range() {
 #[test]
 fn a_space_drag_pans_by_the_pointer_delta_in_scene_points() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     let start = Rect::from_center_size(Pos2::ZERO, vec2(1000.0, 700.0));
     view.set_scene_rect(start);
     let area = Rect::from_min_size(Pos2::new(LIST_WIDTH, 0.0), vec2(1140.0, 900.0));
@@ -586,7 +593,7 @@ fn a_space_drag_pans_by_the_pointer_delta_in_scene_points() {
 #[test]
 fn a_zoom_button_updates_the_label_in_the_same_frame() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     // The overlays are Areas, and an Area paints from its second frame.
     draw(&ctx, &mut view, Vec::new());
     let shapes = draw(&ctx, &mut view, Vec::new());
@@ -612,7 +619,7 @@ fn a_zoom_button_updates_the_label_in_the_same_frame() {
 #[test]
 fn a_resize_at_a_zoom_limit_keeps_the_zoom_inside_the_range() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     let first = Rect::from_min_size(Pos2::new(LIST_WIDTH, 0.0), vec2(1140.0, 900.0));
     view.set_scene_rect(Rect::from_center_size(Pos2::ZERO, first.size() / MAX_ZOOM));
 
@@ -685,7 +692,7 @@ fn strip_menu(ctx: &Context, view: &mut CanvasView, folder: &str, entry: &str) {
 #[test]
 fn the_strip_paints_its_textured_cells_and_keeps_them_visible() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_rows(vec![row("Board")]);
     view.set_strip(strip(&ctx, 2));
 
@@ -717,7 +724,7 @@ fn the_strip_paints_its_textured_cells_and_keeps_them_visible() {
 #[test]
 fn the_strip_menu_asks_for_a_folder() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_strip_folder(Some(PathBuf::from("/refs/sketches")), false);
     draw(&ctx, &mut view, Vec::new());
     let at = text_rect(&ctx, &mut view, "sketches").center();
@@ -746,7 +753,7 @@ fn the_strip_menu_asks_for_a_folder() {
 #[test]
 fn the_strip_menu_follows_the_gallery_again() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_strip_folder(Some(PathBuf::from("/refs/sketches")), true);
     strip_menu(&ctx, &mut view, "sketches", "Follow the Gallery");
     assert_eq!(view.take_events(), [CanvasEvent::FollowGallery]);
@@ -755,7 +762,7 @@ fn the_strip_menu_follows_the_gallery_again() {
 #[test]
 fn a_screen_point_maps_to_its_scene_point() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_scene_rect(Rect::from_center_size(Pos2::ZERO, vec2(1000.0, 700.0)));
     // The board fills the screen right of the list; its scale is the smaller
     // of the two axis ratios, 1140/1000, so one scene point is 1.14 points.
@@ -779,7 +786,7 @@ fn a_screen_point_maps_to_its_scene_point() {
 #[test]
 fn a_strip_drag_released_over_the_board_reports_the_scene_point() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_strip(strip(&ctx, 1));
     // The first frame records the strip cells and the board area.
     draw(&ctx, &mut view, Vec::new());
@@ -827,7 +834,7 @@ fn a_strip_drag_released_over_the_board_reports_the_scene_point() {
 #[test]
 fn a_strip_drag_released_beside_the_board_reports_nothing() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_strip(strip(&ctx, 1));
     draw(&ctx, &mut view, Vec::new());
     let from = view.strip_rect(0).center();
@@ -864,7 +871,7 @@ fn a_strip_drag_released_beside_the_board_reports_nothing() {
 #[test]
 fn the_workspace_shows_its_notice_line() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     view.set_notice(Some("That file cannot be shown".to_owned()));
     let shapes = draw(&ctx, &mut view, Vec::new());
     assert!(
@@ -895,7 +902,7 @@ fn the_save_state_labels_each_case() {
 #[test]
 fn the_zoom_bar_shows_the_zoom_percent() {
     let ctx = crate::test_support::context();
-    let mut view = CanvasView::new();
+    let mut view = open_view();
     // The overlays are Areas, and an Area paints from its second frame.
     draw(&ctx, &mut view, Vec::new());
     let shapes = draw(&ctx, &mut view, Vec::new());
@@ -983,6 +990,7 @@ fn transform_event(events: &[CanvasEvent]) -> Option<Vec<ItemTransform>> {
 mod actions;
 mod crop;
 mod draw;
+mod empty;
 mod list;
 mod selection;
 mod text;

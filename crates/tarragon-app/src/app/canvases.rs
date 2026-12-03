@@ -142,7 +142,7 @@ impl App {
                 CanvasEvent::Retry(item) => self.retry_canvas_link(item),
                 CanvasEvent::PasteLink => self.paste_link(ctx),
                 CanvasEvent::DropImages { paths, at } => {
-                    self.drop_images(at, paths);
+                    self.drop_images(ctx, at, paths);
                     ctx.request_repaint();
                 }
                 CanvasEvent::Select { item, additive } => self.select_item(item, additive),
@@ -282,7 +282,7 @@ impl App {
             return;
         };
         if let Some(at) = self.shell.canvas().point_to_scene(position) {
-            self.drop_images(at, dropped);
+            self.drop_images(ctx, at, dropped);
             ctx.request_repaint();
         }
     }

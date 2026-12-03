@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use image::{ImageFormat, RgbaImage};
 
-use super::{Downloaded, LinkState, Links, hash, image_url, redacted, sniff};
+use super::{Downloaded, LinkState, Links, hash, redacted, sniff};
 
 static FOLDERS: AtomicU64 = AtomicU64::new(0);
 
@@ -54,29 +54,6 @@ fn wait(links: &mut Links) -> Vec<super::LinkDone> {
         std::thread::sleep(Duration::from_millis(1));
     }
     panic!("the download did not finish");
-}
-
-#[test]
-fn a_link_is_an_http_url_and_nothing_else() {
-    assert_eq!(
-        image_url("https://example.com/a.png"),
-        Some("https://example.com/a.png")
-    );
-    assert_eq!(
-        image_url("  HTTP://example.com/a.png \n"),
-        Some("HTTP://example.com/a.png")
-    );
-    assert_eq!(image_url("http://example.com"), Some("http://example.com"));
-    assert_eq!(image_url("ftp://example.com/a.png"), None);
-    assert_eq!(image_url("https://"), None);
-    assert_eq!(image_url("https://?token=secret"), None);
-    assert_eq!(image_url("https:///a.png"), None);
-    assert_eq!(image_url("https://#frag"), None);
-    assert_eq!(image_url("https://example.com/a b.png"), None);
-    assert_eq!(image_url("https://example.com/\na.png"), None);
-    assert_eq!(image_url("example.com/a.png"), None);
-    assert_eq!(image_url(""), None);
-    assert_eq!(image_url(&format!("https://e/{}", "a".repeat(9000))), None);
 }
 
 #[test]

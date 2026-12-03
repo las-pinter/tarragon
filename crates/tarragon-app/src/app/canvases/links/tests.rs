@@ -10,6 +10,7 @@ use tarragon_canvas::{ImageSource, Item, ItemKind};
 use tarragon_ui::canvas::SaveState;
 use tarragon_ui::shell::Workspace;
 
+use super::{NO_LINK_NOTICE, link_prefill};
 use crate::app::preview_tests::Rig;
 use crate::links::{LinkState, Links};
 
@@ -71,7 +72,7 @@ fn a_pasted_link_lands_on_the_board_and_takes_its_aspect() {
         .document
         .revision();
 
-    rig.app.paste_link_text(&rig.ctx, url);
+    rig.app.add_link(&rig.ctx, url, None);
 
     let placed = item(&rig, 0);
     let ItemKind::Image {
@@ -82,7 +83,7 @@ fn a_pasted_link_lands_on_the_board_and_takes_its_aspect() {
     };
     assert_eq!(placed_url, url);
     assert_eq!(placed.transform.size, [240.0, 180.0]);
-    // No pointer in the test, so the item centres on the board.
+    // With no point given, the item centres on the visible board.
     assert!((placed.transform.pos[0] + 120.0).abs() < 0.5);
     assert!((placed.transform.pos[1] + 90.0).abs() < 0.5);
     assert_eq!(rig.app.canvas_selection, [0]);
@@ -121,7 +122,7 @@ fn a_failed_link_can_be_retried() {
     });
     let url = "https://example.com/a.png";
 
-    rig.app.paste_link_text(&rig.ctx, url);
+    rig.app.add_link(&rig.ctx, url, None);
     let state = wait_link(&mut rig, url);
     assert!(matches!(state, LinkState::Failed(_)), "{state:?}");
 
@@ -143,7 +144,7 @@ fn a_downloaded_link_shows_after_a_reopen_without_the_network() {
         Ok(png(2, 1))
     });
     let url = "https://example.com/a.png";
-    rig.app.paste_link_text(&rig.ctx, url);
+    rig.app.add_link(&rig.ctx, url, None);
     assert!(matches!(wait_link(&mut rig, url), LinkState::Ready(_)));
 
     let path = rig
@@ -183,12 +184,12 @@ fn a_re_pasted_cached_link_takes_its_aspect_without_a_fetch() {
         Ok(png(2, 1))
     });
     let url = "https://example.com/a.png";
-    rig.app.paste_link_text(&rig.ctx, url);
+    rig.app.add_link(&rig.ctx, url, None);
     assert!(matches!(wait_link(&mut rig, url), LinkState::Ready(_)));
 
     // A fresh state map, as after a restart, must still find the file.
     rig.app.canvas_links.forget_states();
-    rig.app.paste_link_text(&rig.ctx, url);
+    rig.app.add_link(&rig.ctx, url, None);
 
     let pasted = item(&rig, 1);
     assert_eq!(pasted.transform.size, [240.0, 120.0]);
@@ -212,7 +213,7 @@ fn a_download_that_lands_while_the_canvas_is_away_fits_on_reopen() {
         .clone();
     fake_links(&mut rig, |_| Ok(png(2, 1)));
     let url = "https://example.com/a.png";
-    rig.app.paste_link_text(&rig.ctx, url);
+    rig.app.add_link(&rig.ctx, url, None);
 
     // Another canvas opens while the download runs, so the landing download
     // finds no item of this link.
@@ -230,7 +231,7 @@ fn an_undo_and_redo_that_restore_the_placeholder_fit_again() {
     rig.app.create_canvas(&rig.ctx);
     fake_links(&mut rig, |_| Ok(png(2, 1)));
     let url = "https://example.com/a.png";
-    rig.app.paste_link_text(&rig.ctx, url);
+    rig.app.add_link(&rig.ctx, url, None);
     assert!(matches!(wait_link(&mut rig, url), LinkState::Ready(_)));
     assert_eq!(item(&rig, 0).transform.size, [240.0, 120.0]);
 
@@ -263,7 +264,7 @@ fn a_psd_link_takes_its_header_size() {
     fake_links(&mut rig, |_| Ok(psd(300, 100)));
     let url = "https://example.com/art.psd";
 
-    rig.app.paste_link_text(&rig.ctx, url);
+    rig.app.add_link(&rig.ctx, url, None);
     let LinkState::Ready(downloaded) = wait_link(&mut rig, url) else {
         panic!("the download did not finish");
     };
@@ -279,7 +280,7 @@ fn a_transform_that_restores_the_placeholder_size_fits_again() {
     rig.app.create_canvas(&rig.ctx);
     fake_links(&mut rig, |_| Ok(png(2, 1)));
     let url = "https://example.com/a.png";
-    rig.app.paste_link_text(&rig.ctx, url);
+    rig.app.add_link(&rig.ctx, url, None);
     assert!(matches!(wait_link(&mut rig, url), LinkState::Ready(_)));
     assert_eq!(item(&rig, 0).transform.size, [240.0, 120.0]);
 
@@ -293,4 +294,78 @@ fn a_transform_that_restores_the_placeholder_size_fits_again() {
         rotation: 0.0,
     }]);
     assert_eq!(item(&rig, 0).transform.size, [240.0, 120.0]);
+}
+
+#[test]
+fn a_paste_without_a_link_leaves_a_notice_and_no_item() {
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.create_canvas(&rig.ctx);
+
+    rig.app
+        .paste_clipboard_text(&rig.ctx, Some("just some words"), None);
+
+    assert_eq!(rig.app.shell.canvas().notice(), Some(NO_LINK_NOTICE));
+    let open = rig.app.canvas.as_ref().expect("a canvas is open");
+    assert_eq!(open.document.canvas().items.len(), 0);
+}
+
+#[test]
+fn an_empty_clipboard_paste_leaves_the_notice_too() {
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.create_canvas(&rig.ctx);
+
+    rig.app.paste_clipboard_text(&rig.ctx, None, None);
+
+    assert_eq!(rig.app.shell.canvas().notice(), Some(NO_LINK_NOTICE));
+}
+
+#[test]
+fn a_pasted_link_centres_on_the_given_point() {
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.create_canvas(&rig.ctx);
+    fake_links(&mut rig, |_| Err("offline".to_owned()));
+
+    rig.app.paste_clipboard_text(
+        &rig.ctx,
+        Some("https://example.com/a.png"),
+        Some([500.0, 300.0]),
+    );
+
+    // 240 by 180 centred on (500, 300).
+    assert_eq!(item(&rig, 0).transform.pos, [380.0, 210.0]);
+    assert_eq!(rig.app.shell.canvas().notice(), None);
+}
+
+#[test]
+fn a_link_with_no_canvas_open_starts_one() {
+    let mut rig = Rig::new(&[], &[], 1);
+    fake_links(&mut rig, |_| Err("offline".to_owned()));
+    assert!(rig.app.canvas.is_none());
+
+    rig.app
+        .add_link(&rig.ctx, "https://example.com/a.png", None);
+
+    let open = rig.app.canvas.as_ref().expect("the link opened a canvas");
+    assert_eq!(open.document.canvas().items.len(), 1);
+}
+
+#[test]
+fn add_link_ignores_text_that_is_no_link() {
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.create_canvas(&rig.ctx);
+
+    rig.app.add_link(&rig.ctx, "ftp://example.com/a.png", None);
+
+    let open = rig.app.canvas.as_ref().expect("a canvas is open");
+    assert_eq!(open.document.canvas().items.len(), 0);
+}
+
+#[test]
+fn the_link_dialog_takes_only_a_link_from_the_clipboard() {
+    assert_eq!(
+        link_prefill(Some(" https://example.com/a.png\n")),
+        "https://example.com/a.png"
+    );
+    assert_eq!(link_prefill(Some("not a link")), "");
+    assert_eq!(link_prefill(None), "");
 }

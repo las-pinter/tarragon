@@ -1,5 +1,6 @@
 //! The canvas Rename and Delete dialogs: modal windows over the Canvases
-//! workspace, in the look of the Gallery's file dialogs.
+//! workspace, in the look of the Gallery's file dialogs. The link dialog
+//! shares their frame and lives in [`super::link`].
 
 use std::path::PathBuf;
 
@@ -42,10 +43,19 @@ pub(super) enum CanvasDialog {
         /// Set until the default button has focus.
         fresh: bool,
     },
+    /// Ask for an image link.
+    Link {
+        /// The text of the field.
+        text: String,
+        /// The scene point the link goes to, or none for the visible centre.
+        at: Option<[f32; 2]>,
+        /// Set until the field has focus and its text is selected.
+        fresh: bool,
+    },
 }
 
 /// What one frame of a dialog decided.
-enum Step {
+pub(super) enum Step {
     /// The dialog stays open.
     Stay,
     /// The dialog closes with no event.
@@ -103,6 +113,9 @@ impl CanvasView {
                     missing,
                     fresh,
                 } => show_delete(ctx, path, name, *missing, fresh),
+                CanvasDialog::Link { text, at, fresh } => {
+                    super::link::show_link(ctx, text, *at, fresh)
+                }
             }
         };
         match step {
@@ -286,7 +299,7 @@ fn take_enter(ctx: &Context) -> bool {
 }
 
 /// Select all of `text` in the field `id`.
-fn select_all(ctx: &Context, id: Id, text: &str) {
+pub(super) fn select_all(ctx: &Context, id: Id, text: &str) {
     let mut state = TextEditState::default();
     let end = CCursor::new(text.chars().count());
     state

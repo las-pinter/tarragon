@@ -140,7 +140,9 @@ impl App {
                 CanvasEvent::FollowGallery => self.set_strip_folder(None),
                 CanvasEvent::Relink(item) => self.pick_relink(ctx, item),
                 CanvasEvent::Retry(item) => self.retry_canvas_link(item),
-                CanvasEvent::PasteLink => self.paste_link(ctx),
+                CanvasEvent::PasteLink { at } => self.paste_link(ctx, at),
+                CanvasEvent::AskLink { at } => self.ask_link(ctx, at),
+                CanvasEvent::AddLink { url, at } => self.add_link(ctx, &url, at),
                 CanvasEvent::DropImages { paths, at } => {
                     self.drop_images(ctx, at, paths);
                     ctx.request_repaint();

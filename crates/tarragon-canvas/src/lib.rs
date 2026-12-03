@@ -7,6 +7,7 @@
 mod file;
 mod geometry;
 mod history;
+mod link;
 mod model;
 
 use std::path::PathBuf;
@@ -17,6 +18,7 @@ pub use geometry::{
     drop_grid, snap_rotation,
 };
 pub use history::Document;
+pub use link::image_url;
 pub use model::{Canvas, Crop, ImageSource, Ink, Item, ItemKind, TextSize, Transform};
 
 /// A canvas error.

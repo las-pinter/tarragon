@@ -1,5 +1,6 @@
 //! The board with no canvas open: a dimmed area and a centred card that
-//! offers a new canvas. A strip image dropped on it starts one.
+//! offers a new canvas. A strip image dropped on it, or an image link, starts
+//! one.
 
 use egui::{Rect, Ui, UiBuilder};
 
@@ -22,12 +23,12 @@ impl CanvasView {
         let (big, hint) = if self.rows.is_empty() {
             (
                 "No canvases yet",
-                "Create a canvas, or drag an image from the strip here to start one.",
+                "Create a canvas, drag an image from the strip here, or add an image link.",
             )
         } else {
             (
                 "No canvas selected",
-                "Pick a canvas in the list, or drag an image from the strip here to \
+                "Pick a canvas in the list, or drag an image or add an image link to \
                  start a new one.",
             )
         };
@@ -45,5 +46,7 @@ impl CanvasView {
         if clicked {
             self.events.push(CanvasEvent::New);
         }
+        // A pasted link starts a canvas, as a strip drop does.
+        self.paste_key(ui);
     }
 }

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use fetch::{Fetch, fetch_https};
-pub use url::{image_url, redacted};
+pub use url::redacted;
 
 mod fetch;
 mod url;

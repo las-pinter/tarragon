@@ -7,6 +7,7 @@
 mod file;
 mod geometry;
 mod history;
+mod item;
 mod link;
 mod model;
 

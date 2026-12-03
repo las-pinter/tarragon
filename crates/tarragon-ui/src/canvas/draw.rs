@@ -9,7 +9,8 @@ use super::{CanvasEvent, CanvasView, Tool};
 mod geometry;
 mod paint;
 
-use geometry::{corners_bounds, drawing_hit, gap, points_bounds, smooth_stroke};
+pub(super) use geometry::{corners_bounds, drawing_hit, points_bounds};
+use geometry::{gap, smooth_stroke};
 pub use paint::HEAD_TURN as ARROW_HEAD_TURN;
 pub(super) use paint::{paint_drag, paint_drawing};
 
@@ -31,6 +32,8 @@ pub struct CanvasDrawingRow {
     pub item: usize,
     /// The drawing.
     pub kind: DrawingKind,
+    /// Whether the item is locked (it ignores moves).
+    pub locked: bool,
 }
 
 impl CanvasDrawingRow {

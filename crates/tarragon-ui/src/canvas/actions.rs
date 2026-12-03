@@ -56,6 +56,14 @@ const BUTTONS: [(&str, Toolbar); 6] = [
     ("Lock", Toolbar::Action(SelectionAction::ToggleLock)),
 ];
 
+/// Whether a toolbar button acts on pictures only.
+fn image_only(button: Toolbar) -> bool {
+    matches!(
+        button,
+        Toolbar::Crop | Toolbar::Action(SelectionAction::FlipH | SelectionAction::FlipV)
+    )
+}
+
 impl CanvasView {
     /// Queue an event that changes the document. Crop mode names an item by
     /// index, and a mutation can renumber the items, so the mode leaves first.
@@ -89,6 +97,10 @@ impl CanvasView {
             self.push_change(CanvasEvent::Undo);
         }
         self.paste_key(ui);
+        if take_press(ui, Key::A, Modifiers::COMMAND) {
+            // Selecting changes no document, so an open editor stays.
+            self.events.push(CanvasEvent::SelectRect(self.every_item()));
+        }
         if self.selection.is_empty() {
             return;
         }
@@ -129,6 +141,11 @@ impl CanvasView {
         let mut chosen = None;
         // Crop mode needs one image; a group has no single crop window.
         let crop_item = self.single_unlocked().map(|row| row.item);
+        // Flips and crops act on pictures only.
+        let images_only = self
+            .selected_picks()
+            .iter()
+            .all(super::pick::Pick::is_image);
         Area::new(Id::new("tarragon-canvas-toolbar"))
             .order(Order::Foreground)
             .pivot(Align2::CENTER_TOP)
@@ -142,6 +159,9 @@ impl CanvasView {
                         ui.horizontal(|ui| {
                             for (label, action) in BUTTONS {
                                 if matches!(action, Toolbar::Crop) && crop_item.is_none() {
+                                    continue;
+                                }
+                                if !images_only && image_only(action) {
                                     continue;
                                 }
                                 let button =
@@ -172,11 +192,8 @@ impl CanvasView {
     /// The screen rect around the selected items, from their painted frames.
     fn selection_screen_bounds(&self) -> Option<Rect> {
         let mut bounds: Option<Rect> = None;
-        for row in &self.images {
-            if !self.selection.contains(&row.item) {
-                continue;
-            }
-            let (rect, rotation) = self.frame_of(row);
+        for pick in self.selected_picks() {
+            let (rect, rotation) = self.pick_frame(&pick);
             for corner in super::geometry::corners_of(rect, rotation) {
                 let point = self.scene_to_screen(corner);
                 let dot = Rect::from_center_size(point, egui::Vec2::ZERO);

@@ -278,6 +278,7 @@ fn stroke_row(item: usize, points: Vec<[f32; 2]>) -> CanvasDrawingRow {
             width: 2.0,
             points,
         },
+        locked: false,
     }
 }
 
@@ -296,6 +297,7 @@ fn the_eraser_removes_the_topmost_drawing() {
                 from: [50.0, -50.0],
                 to: [50.0, 50.0],
             },
+            locked: false,
         },
     ]);
     key_frame(&ctx, &mut view, Key::E);
@@ -467,6 +469,7 @@ fn a_short_arrow_frame_reaches_its_barbs() {
             from,
             to,
         },
+        locked: false,
     };
     let frame = row.frame();
     // The head the painter draws: 16 points back from the tip, turned by

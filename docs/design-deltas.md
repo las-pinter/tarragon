@@ -1128,6 +1128,21 @@ under the canvas list.
 
 Reason: Ctrl+V alone was the only way in, and nothing on screen named it.
 
+## Canvas selection of every item
+
+Before: `design/redesign/canvas.html` draws the selection on images only.
+
+After: text labels, sticky notes, pen strokes, arrows, lines, and rectangles
+select by a click (a drawing within a few points of its line), by the
+selection rectangle, and all at once by Ctrl+A or "Select all" in the board's
+right-click menu. A selected text or drawing shows a coral box around it; the
+selection moves, duplicates, deletes, layers, and locks as images do. The
+toolbar shows Flip H, Flip V, and Crop only while every selected item is an
+image. Resize and rotate handles stay on a single image.
+
+Reason: text, notes, and drawings could not be moved, and the only way to
+delete a note was to erase its text.
+
 ## Redesign deltas
 
 Before: `design/redesign/` draws the main window, the multi-selection, the
@@ -1151,6 +1166,8 @@ names a section holds its detail there.
 - A strip drag shows a ghost of the image. See "Canvas strip drag".
 - A "+ Link" button and a board menu add image links. See "Canvas image
   links".
+- Every item kind selects and moves, not only images. See "Canvas selection
+  of every item".
 - Weights of 600 use Roboto Medium; egui cannot select a weight, and the
   bundled faces are Regular, Medium, and Bold. See "Dock chrome".
 - The text field focus ring is the light coral `#f0997b`, not `#e06540`.

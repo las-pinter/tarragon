@@ -1,5 +1,5 @@
 //! The image link entry points: the link dialog, the board's right-click
-//! menu, and the paste key.
+//! menu (which also selects every item), and the paste key.
 
 use egui::containers::SetOpenCommand;
 use egui::{
@@ -20,6 +20,8 @@ pub(super) const FIELD_ID: &str = "tarragon-canvas-link-field";
 pub(super) const ADD_LINK_TEXT: &str = "Add image link...";
 /// The label of the board menu row that pastes a link.
 pub(super) const PASTE_TEXT: &str = "Paste";
+/// The label of the board menu row that selects every item.
+pub(super) const SELECT_ALL_TEXT: &str = "Select all";
 /// The line under a field that holds no link.
 pub(super) const NOT_A_LINK: &str = "Enter an http or https link to an image.";
 
@@ -75,6 +77,7 @@ impl CanvasView {
         let Some((screen, at)) = ui.data(|data| data.get_temp::<(Pos2, [f32; 2])>(id)) else {
             return;
         };
+        let every = self.every_item();
         let mut chosen = None;
         Popup::menu(response)
             .open_memory(command)
@@ -84,6 +87,11 @@ impl CanvasView {
                     chosen = Some(CanvasEvent::PasteLink { at: Some(at) });
                 } else if ui.button(ADD_LINK_TEXT).clicked() {
                     chosen = Some(CanvasEvent::AskLink { at: Some(at) });
+                } else if ui
+                    .add_enabled(!every.is_empty(), egui::Button::new(SELECT_ALL_TEXT))
+                    .clicked()
+                {
+                    chosen = Some(CanvasEvent::SelectRect(every.clone()));
                 }
                 if chosen.is_some() {
                     ui.close();

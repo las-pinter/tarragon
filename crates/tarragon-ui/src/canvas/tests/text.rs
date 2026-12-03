@@ -22,6 +22,7 @@ fn text_row(
         text: text.to_owned(),
         kind,
         ink: egui::Color32::WHITE,
+        locked: false,
     }
 }
 

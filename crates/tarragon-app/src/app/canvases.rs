@@ -23,6 +23,8 @@ use crate::sidebar;
 mod actions;
 mod drawings;
 pub(super) mod export;
+#[cfg(test)]
+mod kinds_tests;
 mod links;
 mod manage;
 mod strip;
@@ -226,9 +228,10 @@ impl App {
             .filter(|transform| transform.item < len)
             .filter(|transform| {
                 let item = &open.document.canvas().items[transform.item];
+                let origin = item.origin();
                 !item.locked
-                    && (differs(item.transform.pos[0], transform.pos[0])
-                        || differs(item.transform.pos[1], transform.pos[1])
+                    && (differs(origin[0], transform.pos[0])
+                        || differs(origin[1], transform.pos[1])
                         || differs(item.transform.size[0], transform.size[0])
                         || differs(item.transform.size[1], transform.size[1])
                         || differs(item.transform.rotation, transform.rotation))
@@ -243,7 +246,10 @@ impl App {
         open.document.edit(|canvas| {
             for change in &changes {
                 if let Some(item) = canvas.items.get_mut(change.item) {
-                    item.transform.pos = change.pos;
+                    // A stroke, an arrow, or a line keeps its geometry in its
+                    // points, so they move with the transform.
+                    let origin = item.origin();
+                    item.translate([change.pos[0] - origin[0], change.pos[1] - origin[1]]);
                     item.transform.size = change.size;
                     item.transform.rotation = change.rotation;
                 }

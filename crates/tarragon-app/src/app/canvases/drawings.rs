@@ -54,7 +54,11 @@ impl App {
                 }
                 _ => continue,
             };
-            rows.push(CanvasDrawingRow { item: index, kind });
+            rows.push(CanvasDrawingRow {
+                item: index,
+                kind,
+                locked: item.locked,
+            });
         }
         self.shell.canvas_mut().set_drawings(rows);
     }

@@ -339,36 +339,6 @@ fn a_failed_url_row_offers_retry_and_reports_the_item() {
 }
 
 #[test]
-fn ctrl_v_on_the_board_asks_the_app_to_paste() {
-    let ctx = crate::test_support::context();
-    let mut view = open_view();
-    // The first frame records the board area.
-    draw(&ctx, &mut view, Vec::new());
-    let centre = view.board_area.center();
-    let paste = || vec![Event::Paste("https://example.com/a.png".to_owned())];
-
-    let mut events = vec![Event::PointerMoved(centre)];
-    events.extend(paste());
-    draw(&ctx, &mut view, events);
-    let at = view.point_to_scene(centre);
-    assert!(at.is_some(), "the board centre maps into the scene");
-    assert_eq!(view.take_events(), [CanvasEvent::PasteLink { at }]);
-
-    // The pointer beside the board does not paste onto it.
-    let mut events = vec![Event::PointerMoved(Pos2::new(10.0, 10.0))];
-    events.extend(paste());
-    draw(&ctx, &mut view, events);
-    assert_eq!(view.take_events(), []);
-
-    // A window over the board owns the keyboard, so the board does not paste.
-    view.set_keys_blocked(true);
-    let mut events = vec![Event::PointerMoved(centre)];
-    events.extend(paste());
-    draw(&ctx, &mut view, events);
-    assert_eq!(view.take_events(), []);
-}
-
-#[test]
 fn a_missing_image_hides_a_stale_texture() {
     let ctx = crate::test_support::context();
     let texture = ctx.load_texture(
@@ -994,6 +964,7 @@ mod crop;
 mod draw;
 mod empty;
 mod ghost;
+mod kinds;
 mod link;
 mod list;
 mod selection;

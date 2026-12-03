@@ -185,8 +185,7 @@ impl App {
             for index in &selected {
                 if let Some(item) = canvas.items.get(*index).cloned() {
                     let mut copy = item;
-                    copy.transform.pos[0] += DUPLICATE_OFFSET;
-                    copy.transform.pos[1] += DUPLICATE_OFFSET;
+                    copy.translate([DUPLICATE_OFFSET, DUPLICATE_OFFSET]);
                     copy.locked = false;
                     copies.push(copy);
                 }

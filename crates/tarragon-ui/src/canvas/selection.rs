@@ -109,6 +109,10 @@ impl CanvasView {
                 if let Some(point) = scene {
                     let changes = gesture.changed(point, shift);
                     if !changes.is_empty() {
+                        // The app applies the event after this frame paints, so
+                        // keep the rows at the new place until it republishes
+                        // them; otherwise the chrome flashes at the old place.
+                        self.place_rows(&changes);
                         self.events
                             .push(super::CanvasEvent::TransformItems(changes));
                     }
@@ -132,6 +136,15 @@ impl CanvasView {
                     additive: shift,
                 }),
                 None => self.events.push(super::CanvasEvent::ClearSelection),
+            }
+        }
+    }
+
+    /// Move the image rows to the transforms a finished gesture committed.
+    fn place_rows(&mut self, changes: &[ItemTransform]) {
+        for change in changes {
+            if let Some(row) = self.images.iter_mut().find(|row| row.item == change.item) {
+                (row.rect, row.rotation) = change.frame();
             }
         }
     }

@@ -1097,6 +1097,20 @@ canvas named "Canvas".
 Reason: the pages draw no state without a canvas, and a live board with tools
 that act on nothing reads as broken.
 
+## Canvas strip drag
+
+Before: `design/redesign/canvas.html` draws no state while a strip image is
+dragged.
+
+After: a see-through copy of the thumbnail follows the pointer. Over the board
+it grows, with a coral outline, to the size and place the image will take;
+let go, it fades while the image lands there. Let go beside the board, it
+fades and nothing is added. The ghost takes the thumbnail's shape; a cell whose
+thumbnail has not arrived shows a square.
+
+Reason: without it the drag shows nothing until the image appears, and the
+place it lands is a guess.
+
 ## Redesign deltas
 
 Before: `design/redesign/` draws the main window, the multi-selection, the
@@ -1117,6 +1131,7 @@ names a section holds its detail there.
   a menu. See "Canvas sidebar".
 - The board shows an empty card while no canvas is open. See "Canvas empty
   board".
+- A strip drag shows a ghost of the image. See "Canvas strip drag".
 - Weights of 600 use Roboto Medium; egui cannot select a weight, and the
   bundled faces are Regular, Medium, and Bold. See "Dock chrome".
 - The text field focus ring is the light coral `#f0997b`, not `#e06540`.

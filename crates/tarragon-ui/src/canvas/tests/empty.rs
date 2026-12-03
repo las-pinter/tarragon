@@ -100,3 +100,26 @@ fn a_strip_drag_released_over_the_empty_board_still_reports_the_drop() {
     };
     assert_eq!(paths, &[PathBuf::from("/refs/0.png")]);
 }
+
+#[test]
+fn a_drop_point_on_the_empty_board_stays_under_the_pointer_once_it_opens() {
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    draw(&ctx, &mut view, Vec::new());
+    let pointer = Pos2::new(900.0, 400.0);
+    let dropped = view
+        .point_to_scene(pointer)
+        .expect("the board holds the point");
+
+    // The app opens the new canvas; the board keeps its view.
+    view.set_save_state(crate::canvas::SaveState::Saved);
+    draw(&ctx, &mut view, Vec::new());
+
+    let shown = view
+        .point_to_scene(pointer)
+        .expect("the board holds the point");
+    assert!(
+        (dropped[0] - shown[0]).abs() < 0.5 && (dropped[1] - shown[1]).abs() < 0.5,
+        "dropped at {dropped:?}, shown at {shown:?}"
+    );
+}

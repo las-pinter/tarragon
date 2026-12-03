@@ -49,6 +49,9 @@ impl CanvasView {
         self.board_area = area;
         if !self.has_canvas() {
             // Only the card and a strip drop act: no tools, minimap, or zoom.
+            // Settled here too, so a drop maps to the point the opened
+            // canvas shows under the pointer.
+            self.settle_scene(area);
             self.empty_board(ui, area);
             self.finish_strip_drag(ui);
             return;
@@ -99,16 +102,7 @@ impl CanvasView {
             self.events.push(event);
         }
 
-        // A scene whose aspect differs from the area letterboxes, which would
-        // leave the grid short of the panel edges. Keep the centre and the
-        // scale, and give the visible region the area's aspect. A resize can
-        // push the derived scale past a limit, while the scene clamps its own
-        // rendering, so the stored scale takes the same clamp.
-        let scale = scale_of(area, self.scene).clamp(MIN_ZOOM, MAX_ZOOM);
-        if area.size() != Vec2::ZERO {
-            self.scene = Rect::from_center_size(self.scene.center(), area.size() / scale);
-        }
-        self.zoom = scale;
+        self.settle_scene(area);
 
         if (ui.input(|input| input.key_down(Key::Space)) || self.tool == super::Tool::Pan)
             && response.dragged_by(egui::PointerButton::Primary)
@@ -144,20 +138,37 @@ impl CanvasView {
         self.tools(ui, area);
     }
 
-    /// Report a strip drag released over the board.
+    /// Give the visible scene the aspect of `area` and keep the zoom in step.
+    fn settle_scene(&mut self, area: Rect) {
+        // A scene whose aspect differs from the area letterboxes, which would
+        // leave the grid short of the panel edges. Keep the centre and the
+        // scale, and give the visible region the area's aspect. A resize can
+        // push the derived scale past a limit, while the scene clamps its own
+        // rendering, so the stored scale takes the same clamp.
+        let scale = scale_of(area, self.scene).clamp(MIN_ZOOM, MAX_ZOOM);
+        if area.size() != Vec2::ZERO {
+            self.scene = Rect::from_center_size(self.scene.center(), area.size() / scale);
+        }
+        self.zoom = scale;
+    }
+
+    /// Report a strip drag released over the board. The ghost fades where
+    /// it was let go.
     fn finish_strip_drag(&mut self, ui: &mut Ui) {
         if self.dragging.is_none() || !ui.input(|input| input.pointer.any_released()) {
             return;
         }
         let released = ui.input(|input| input.pointer.latest_pos());
-        if let Some(path) = self.dragging.take()
-            && let Some(at) = released.and_then(|pos| self.point_to_scene(pos))
-        {
+        let Some(drag) = self.dragging.take() else {
+            return;
+        };
+        if let Some(at) = released.and_then(|pos| self.point_to_scene(pos)) {
             self.events.push(super::CanvasEvent::DropImages {
-                paths: vec![path],
+                paths: vec![drag.path.clone()],
                 at,
             });
         }
+        self.fading = Some(drag.fading());
     }
 
     /// Fit the items into `area`, or the empty board when there are none.

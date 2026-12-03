@@ -25,6 +25,7 @@ pub(super) mod draw;
 pub(super) mod empty;
 pub(super) mod geometry;
 pub(super) mod gesture;
+mod ghost;
 pub(super) mod list;
 pub(super) mod manage;
 pub(super) mod overlays;
@@ -304,8 +305,10 @@ pub struct CanvasView {
     strip_overridden: bool,
     /// The images the strip shows.
     strip: Vec<StripItem>,
-    /// The strip cell under a drag.
-    dragging: Option<PathBuf>,
+    /// The strip drag in progress.
+    dragging: Option<ghost::StripDrag>,
+    /// The ghost of the last drag, fading out.
+    fading: Option<ghost::Fading>,
     /// The strip cells painted in the last frame.
     strip_visible: HashSet<PathBuf>,
     /// The strip cell rects of the last frame, for the drag tests.
@@ -370,6 +373,7 @@ impl CanvasView {
             strip_overridden: false,
             strip: Vec::new(),
             dragging: None,
+            fading: None,
             strip_visible: HashSet::new(),
             #[cfg(test)]
             strip_rects: Vec::new(),
@@ -452,6 +456,7 @@ impl CanvasView {
         egui::CentralPanel::default()
             .frame(Frame::NONE)
             .show(ui, |ui| self.board(ui));
+        self.paint_ghost(ui.ctx());
     }
 
     /// Replace the images the board paints, in z order.

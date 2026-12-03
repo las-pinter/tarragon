@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
-use egui::{Align, Align2, Button, Context, Id, Key, Layout, Modifiers, RichText, TextEdit, vec2};
+use egui::{Align2, Button, Context, Id, Key, Modifiers, RichText, TextEdit, vec2};
 use tarragon_core::file_name::{
     FileNameError, MAX_FILE_NAME_BYTES, split_file_name, validate_file_stem,
 };
 
 use super::{Gallery, GridMenuEvent};
 use crate::popup::text_width;
-use crate::theme::dialog_frame;
+use crate::theme::{dialog_buttons, dialog_frame};
 use crate::{backdrop, tokens};
 
 /// Window width, in points.
@@ -168,7 +168,7 @@ impl RenameDialog {
                     response.request_focus();
                 }
                 let (mut clicked_ok, mut cancel) = (false, false);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                dialog_buttons(ui, |ui| {
                     clicked_ok = ui.add_enabled(ok, Button::new("OK")).clicked();
                     cancel = ui.button("Cancel").clicked();
                 });

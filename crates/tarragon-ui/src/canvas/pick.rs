@@ -2,7 +2,8 @@
 //! notes, and drawings. Each kind answers the same questions: where it sits,
 //! whether a point hits it, and whether a selection rectangle meets it.
 
-use egui::{Rect, Vec2, pos2, vec2};
+use egui::{Rect, pos2, vec2};
+use tarragon_canvas::fit_point;
 
 use super::ItemTransform;
 use super::draw::{corners_bounds, drawing_hit, points_bounds};
@@ -77,9 +78,13 @@ impl Pick<'_> {
         }
     }
 
-    /// Whether a corner drag resizes the item.
+    /// Whether a corner drag resizes the item. An arrow or a line moves its
+    /// ends instead.
     pub(super) fn resizes(&self) -> bool {
-        matches!(self.shape, Shape::Image(_) | Shape::Text(_))
+        match self.shape {
+            Shape::Image(_) | Shape::Text(_) => true,
+            Shape::Drawing(row) => row.ends().is_none(),
+        }
     }
 
     /// Whether the item is a picture.
@@ -134,8 +139,13 @@ impl CanvasView {
         self.picks().into_iter().map(|pick| pick.item).collect()
     }
 
-    /// The frame of an item: its move preview, else its own.
+    /// The frame of an item: its end drag or move preview, else its own.
     pub(super) fn pick_frame(&self, pick: &Pick<'_>) -> (Rect, f32) {
+        if let Shape::Drawing(row) = pick.shape
+            && self.end_drag.is_some()
+        {
+            return (self.live_line(row).bounds(), 0.0);
+        }
         self.preview
             .get(&pick.item)
             .map_or_else(|| pick.frame(), ItemTransform::frame)
@@ -177,14 +187,13 @@ impl CanvasDrawingRow {
         Rect::from_min_size(pos2(min[0], min[1]), vec2(size[0], size[1]))
     }
 
-    /// A copy of the row slid by `delta` scene points.
-    pub(in crate::canvas) fn translated(&self, delta: Vec2) -> Self {
-        let shift = |point: [f32; 2]| [point[0] + delta.x, point[1] + delta.y];
+    /// A copy of the row with every point passed through `map`.
+    fn mapped(&self, map: impl Fn([f32; 2]) -> [f32; 2]) -> Self {
         let kind = match &self.kind {
             DrawingKind::Stroke { ink, width, points } => DrawingKind::Stroke {
                 ink: *ink,
                 width: *width,
-                points: points.iter().copied().map(shift).collect(),
+                points: points.iter().copied().map(&map).collect(),
             },
             DrawingKind::Arrow {
                 ink,
@@ -194,8 +203,8 @@ impl CanvasDrawingRow {
             } => DrawingKind::Arrow {
                 ink: *ink,
                 width: *width,
-                from: shift(*from),
-                to: shift(*to),
+                from: map(*from),
+                to: map(*to),
             },
             DrawingKind::Line {
                 ink,
@@ -205,14 +214,18 @@ impl CanvasDrawingRow {
             } => DrawingKind::Line {
                 ink: *ink,
                 width: *width,
-                from: shift(*from),
-                to: shift(*to),
+                from: map(*from),
+                to: map(*to),
             },
-            DrawingKind::Rect { ink, width, rect } => DrawingKind::Rect {
-                ink: *ink,
-                width: *width,
-                rect: rect.translate(delta),
-            },
+            DrawingKind::Rect { ink, width, rect } => {
+                let min = map([rect.min.x, rect.min.y]);
+                let max = map([rect.max.x, rect.max.y]);
+                DrawingKind::Rect {
+                    ink: *ink,
+                    width: *width,
+                    rect: Rect::from_min_max(pos2(min[0], min[1]), pos2(max[0], max[1])),
+                }
+            }
         };
         Self {
             item: self.item,
@@ -221,12 +234,43 @@ impl CanvasDrawingRow {
         }
     }
 
-    /// The row moved to the place a move preview gives it, if any.
-    pub(in crate::canvas) fn moved_to(&self, transform: &ItemTransform) -> Self {
+    /// The row fitted into the box a gesture preview gives it: its points
+    /// scale from the box they span to the new one, and an axis they do not
+    /// span keeps its offsets, as in the model.
+    pub(in crate::canvas) fn fitted_to(&self, transform: &ItemTransform) -> Self {
         let bounds = self.bounds();
-        self.translated(vec2(
-            transform.pos[0] - bounds.min.x,
-            transform.pos[1] - bounds.min.y,
-        ))
+        let origin = [bounds.min.x, bounds.min.y];
+        let span = [bounds.width(), bounds.height()];
+        self.mapped(|point| fit_point(point, origin, span, transform.pos, transform.size))
+    }
+
+    /// The tail and head of an arrow or a line.
+    pub(in crate::canvas) fn ends(&self) -> Option<([f32; 2], [f32; 2])> {
+        match &self.kind {
+            DrawingKind::Arrow { from, to, .. } | DrawingKind::Line { from, to, .. } => {
+                Some((*from, *to))
+            }
+            DrawingKind::Stroke { .. } | DrawingKind::Rect { .. } => None,
+        }
+    }
+
+    /// A copy of an arrow or a line with new ends; any other kind as it is.
+    pub(in crate::canvas) fn with_ends(&self, from: [f32; 2], to: [f32; 2]) -> Self {
+        let mut row = self.clone();
+        if let DrawingKind::Arrow {
+            from: tail,
+            to: head,
+            ..
+        }
+        | DrawingKind::Line {
+            from: tail,
+            to: head,
+            ..
+        } = &mut row.kind
+        {
+            *tail = from;
+            *head = to;
+        }
+        row
     }
 }

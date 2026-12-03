@@ -1,5 +1,5 @@
-//! Moving an item: its origin and a translation that keeps every kind's own
-//! coordinates in step with its transform.
+//! Moving and resizing an item: its origin, a translation, and a fit to a new
+//! box, each keeping every kind's own coordinates in step with its transform.
 
 use crate::model::{Item, ItemKind};
 
@@ -42,6 +42,68 @@ impl Item {
             _ => {}
         }
     }
+}
+
+impl Item {
+    /// Give the item the box at `pos` with `size`, in scene points. A stroke,
+    /// an arrow, or a line scales its points from the box they span to the
+    /// new one; an axis the points do not span keeps its offsets.
+    pub fn fit_to(&mut self, pos: [f32; 2], size: [f32; 2]) {
+        let origin = self.origin();
+        let span = self.span(origin);
+        let fit = |point: &mut [f32; 2]| *point = fit_point(*point, origin, span, pos, size);
+        match &mut self.kind {
+            ItemKind::Stroke { points, .. } => points.iter_mut().for_each(fit),
+            ItemKind::Arrow { from, to, .. } | ItemKind::Line { from, to, .. } => {
+                fit(from);
+                fit(to);
+            }
+            _ => {}
+        }
+        self.transform.pos = pos;
+        self.transform.size = size;
+    }
+
+    /// The width and height the item's own points span from `origin`; the
+    /// transform's size for any other kind.
+    fn span(&self, origin: [f32; 2]) -> [f32; 2] {
+        let far = |points: &[[f32; 2]]| {
+            points.iter().fold([0.0_f32, 0.0_f32], |far, point| {
+                [
+                    far[0].max(point[0] - origin[0]),
+                    far[1].max(point[1] - origin[1]),
+                ]
+            })
+        };
+        match &self.kind {
+            ItemKind::Stroke { points, .. } => far(points),
+            ItemKind::Arrow { from, to, .. } | ItemKind::Line { from, to, .. } => {
+                far(&[*from, *to])
+            }
+            _ => self.transform.size,
+        }
+    }
+}
+
+/// Map `point` from the box at `origin` spanning `span` into the box at `pos`
+/// with `size`, in scene points. An axis the box does not span keeps the
+/// point's offset from the origin.
+#[must_use]
+pub fn fit_point(
+    point: [f32; 2],
+    origin: [f32; 2],
+    span: [f32; 2],
+    pos: [f32; 2],
+    size: [f32; 2],
+) -> [f32; 2] {
+    [0, 1].map(|axis| {
+        let scale = if span[axis] > f32::EPSILON {
+            size[axis] / span[axis]
+        } else {
+            1.0
+        };
+        pos[axis] + (point[axis] - origin[axis]) * scale
+    })
 }
 
 #[cfg(test)]
@@ -121,5 +183,51 @@ mod tests {
             panic!("the kind stays a stroke");
         };
         assert_eq!(points, [[1.0, 1.0], [5.0, 5.0]]);
+    }
+
+    #[test]
+    fn a_fit_scales_stroke_points_into_the_new_box() {
+        let mut stroke = item(ItemKind::Stroke {
+            ink: INK,
+            width: 2.0,
+            points: vec![[10.0, 10.0], [30.0, 50.0]],
+        });
+
+        stroke.fit_to([0.0, 0.0], [40.0, 20.0]);
+
+        let ItemKind::Stroke { points, .. } = &stroke.kind else {
+            panic!("the kind stays a stroke");
+        };
+        assert_eq!(points, &[[0.0, 0.0], [40.0, 20.0]]);
+        assert_eq!(stroke.transform.size, [40.0, 20.0]);
+    }
+
+    #[test]
+    fn a_flat_stroke_keeps_its_flat_axis() {
+        let mut stroke = item(ItemKind::Stroke {
+            ink: INK,
+            width: 2.0,
+            points: vec![[0.0, 5.0], [10.0, 5.0]],
+        });
+
+        stroke.fit_to([0.0, 5.0], [20.0, 4.0]);
+
+        let ItemKind::Stroke { points, .. } = &stroke.kind else {
+            panic!("the kind stays a stroke");
+        };
+        assert_eq!(points, &[[0.0, 5.0], [20.0, 5.0]]);
+    }
+
+    #[test]
+    fn a_fit_sets_a_boxed_kind_transform() {
+        let mut rect = item(ItemKind::Rect {
+            ink: INK,
+            width: 2.0,
+        });
+
+        rect.fit_to([1.0, 2.0], [30.0, 40.0]);
+
+        assert_eq!(rect.transform.pos, [1.0, 2.0]);
+        assert_eq!(rect.transform.size, [30.0, 40.0]);
     }
 }

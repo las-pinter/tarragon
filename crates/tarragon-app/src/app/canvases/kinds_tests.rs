@@ -186,3 +186,66 @@ fn a_size_preset_leaves_a_locked_label_alone() {
     ));
     assert_eq!(label.transform.size, [80.0, 30.0]);
 }
+
+#[test]
+fn moving_an_arrow_end_is_one_step() {
+    let mut rig = rig_with_arrow_and_text();
+
+    rig.app.set_ends(0, [10.0, 20.0], [200.0, 20.0]);
+
+    assert_eq!(arrow_ends(&rig, 0), ([10.0, 20.0], [200.0, 20.0]));
+    assert_eq!(items(&rig)[0].transform.pos, [10.0, 20.0]);
+    assert_eq!(items(&rig)[0].transform.size, [190.0, 0.0]);
+    rig.app.undo_canvas();
+    assert_eq!(arrow_ends(&rig, 0), ([10.0, 20.0], [110.0, 60.0]));
+}
+
+#[test]
+fn a_locked_arrow_keeps_its_ends() {
+    let mut rig = rig_with_arrow_and_text();
+    let open = rig.app.canvas.as_mut().expect("the canvas opens");
+    open.document.edit(|canvas| canvas.items[0].locked = true);
+
+    rig.app.set_ends(0, [0.0, 0.0], [5.0, 5.0]);
+
+    assert_eq!(arrow_ends(&rig, 0), ([10.0, 20.0], [110.0, 60.0]));
+}
+
+#[test]
+fn set_ends_ignores_a_text() {
+    let mut rig = rig_with_arrow_and_text();
+
+    rig.app.set_ends(1, [0.0, 0.0], [5.0, 5.0]);
+
+    assert_eq!(items(&rig)[1].transform.pos, [200.0, 0.0]);
+    assert_eq!(
+        rig.app.shell.canvas().save_state(),
+        tarragon_ui::canvas::SaveState::Saved
+    );
+}
+
+#[test]
+fn a_resized_arrow_scales_its_points() {
+    let mut rig = rig_with_arrow_and_text();
+
+    rig.app.apply_transform_items(vec![ItemTransform {
+        item: 0,
+        pos: [10.0, 20.0],
+        size: [200.0, 80.0],
+        rotation: 0.0,
+    }]);
+
+    assert_eq!(arrow_ends(&rig, 0), ([10.0, 20.0], [210.0, 100.0]));
+}
+
+#[test]
+fn ends_that_did_not_move_change_nothing() {
+    let mut rig = rig_with_arrow_and_text();
+
+    rig.app.set_ends(0, [10.0, 20.0], [110.0, 60.0]);
+
+    assert_eq!(
+        rig.app.shell.canvas().save_state(),
+        tarragon_ui::canvas::SaveState::Saved
+    );
+}

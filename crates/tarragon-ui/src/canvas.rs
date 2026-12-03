@@ -24,6 +24,7 @@ pub(super) mod chrome;
 pub(super) mod crop;
 pub(super) mod draw;
 pub(super) mod empty;
+pub(super) mod ends;
 pub(super) mod geometry;
 pub(super) mod gesture;
 mod ghost;
@@ -182,6 +183,15 @@ pub enum CanvasEvent {
         at: [f32; 2],
         /// The item's size in scene points.
         size: [f32; 2],
+    },
+    /// An end-point drag finished on an arrow or a line.
+    SetEnds {
+        /// The document index of the item.
+        item: usize,
+        /// The new tail, in scene points.
+        from: [f32; 2],
+        /// The new head, in scene points.
+        to: [f32; 2],
     },
     /// The eraser removed the drawing at this document index.
     Erase {
@@ -352,6 +362,8 @@ pub struct CanvasView {
     drag_select: Option<([f32; 2], [f32; 2])>,
     /// The move, resize, or rotate gesture in progress, if any.
     gesture: Option<gesture::Gesture>,
+    /// The end-point drag of an arrow or a line in progress, if any.
+    end_drag: Option<ends::EndDrag>,
     /// The item in crop mode, if any.
     crop: Option<usize>,
     /// The crop drag in the item's unit square, while one runs.
@@ -410,6 +422,7 @@ impl CanvasView {
             selection: HashSet::new(),
             drag_select: None,
             gesture: None,
+            end_drag: None,
             crop: None,
             crop_drag: None,
             preview: HashMap::new(),
@@ -534,6 +547,7 @@ impl CanvasView {
         self.crop = Some(item);
         self.crop_drag = None;
         self.gesture = None;
+        self.end_drag = None;
         self.preview.clear();
         self.drag_select = None;
     }

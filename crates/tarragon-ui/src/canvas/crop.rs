@@ -117,6 +117,7 @@ impl CanvasView {
         self.crop = None;
         self.crop_drag = None;
         self.gesture = None;
+        self.end_drag = None;
         self.preview.clear();
         self.drag_select = None;
     }

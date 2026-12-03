@@ -12,10 +12,10 @@
 
 use std::path::PathBuf;
 
-use egui::{Align, Align2, Button, Context, Event, Key, Label, Layout, Modifiers, vec2};
+use egui::{Align2, Button, Context, Event, Key, Label, Modifiers, vec2};
 
 use super::{Gallery, GridMenuEvent};
-use crate::theme::dialog_frame;
+use crate::theme::{dialog_buttons, dialog_frame};
 use crate::{backdrop, tokens};
 
 /// Window width, in points.
@@ -140,7 +140,7 @@ impl DeleteDialog {
                 ui.add(Label::new(self.question()).wrap());
                 ui.add_space(tokens::SPACING_S);
                 let trash = self.kind == Kind::Trash;
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                dialog_buttons(ui, |ui| {
                     // The first button added sits at the right edge. It is the
                     // default one and takes the focus. The Delete permanently
                     // button never has the focus when the dialog opens.

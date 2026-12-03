@@ -321,6 +321,52 @@ fn dragging_a_selected_item_moves_it() {
 }
 
 #[test]
+fn the_release_frame_paints_the_selection_at_the_new_place() {
+    // The app applies the move after this frame; the chrome must not flash
+    // back to the old place meanwhile.
+    let ctx = crate::test_support::context();
+    let mut view = CanvasView::new();
+    view.set_images(vec![rotated_row(
+        0,
+        "art.png",
+        [0.0, 0.0],
+        [100.0, 80.0],
+        0.0,
+    )]);
+    view.set_selection(&[0]);
+    draw(&ctx, &mut view, Vec::new());
+    let from = screen_of(&view, [50.0, 40.0]);
+    let to = screen_of(&view, [90.0, 70.0]);
+    draw(
+        &ctx,
+        &mut view,
+        vec![
+            Event::PointerMoved(from),
+            primary(from, true, Modifiers::NONE),
+        ],
+    );
+    draw(&ctx, &mut view, vec![Event::PointerMoved(to)]);
+    let release = draw(
+        &ctx,
+        &mut view,
+        vec![Event::PointerMoved(to), primary(to, false, Modifiers::NONE)],
+    );
+    let chip = painted(&release)
+        .into_iter()
+        .find(|(text, _)| text == "art.png  100 × 80")
+        .unwrap_or_else(|| panic!("the chip paints on the release frame"));
+    // The chip hangs below the bottom-left corner, now at scene (40, 110).
+    let corner = screen_of(&view, [40.0, 110.0]);
+    assert!(
+        (chip.1.min.x - corner.x).abs() < 12.0,
+        "chip x {} corner x {}",
+        chip.1.min.x,
+        corner.x
+    );
+    assert!(chip.1.min.y > corner.y, "chip y {}", chip.1.min.y);
+}
+
+#[test]
 fn a_locked_item_does_not_move() {
     let mut row = selectable_row(0, [0.0, 0.0], [100.0, 80.0]);
     row.locked = true;

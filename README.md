@@ -91,8 +91,8 @@ time.
 ## Install (Linux)
 
 Download `tarragon-0.5.0-linux-x86_64-portable.zip` and its `.sha256` file
-from the [latest release](https://github.com/las-pinter/tarragon/releases/latest).
-Then run:
+from the [GitHub Releases](https://github.com/las-pinter/tarragon/releases)
+page. Then run:
 
 ```sh
 sha256sum -c tarragon-0.5.0-linux-x86_64-portable.zip.sha256

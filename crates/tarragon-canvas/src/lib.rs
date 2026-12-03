@@ -19,6 +19,7 @@ pub use geometry::{
     drop_grid, snap_rotation,
 };
 pub use history::Document;
+pub use item::fit_point;
 pub use link::image_url;
 pub use model::{Canvas, Crop, ImageSource, Ink, Item, ItemKind, TextSize, Transform};
 

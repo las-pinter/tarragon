@@ -240,6 +240,7 @@ impl CanvasView {
             size,
         });
         self.gesture = None;
+        self.end_drag = None;
         self.preview.clear();
         self.drag_select = None;
     }

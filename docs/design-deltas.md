@@ -1165,6 +1165,21 @@ its frame as the board does.
 Reason: a label could only grow along one line and a note never changed size,
 so neither could be fitted to the board around it.
 
+## Canvas drawing editing
+
+Before: `design/redesign/canvas.html` draws no handles on a drawing; an arrow,
+a line, a rectangle, or a pen stroke keeps the shape it was drawn with.
+
+After: a single selected, unlocked arrow or line shows a round handle on each
+end, and a drag of either handle moves that end alone; the line follows the
+pointer until release. A single selected, unlocked rectangle or pen stroke
+shows square corner handles on its outline, a few points off its line, and a
+corner drag scales it, the points of a stroke with it. A stroke that is flat
+along one axis keeps that axis. No drawing shows a rotate handle.
+
+Reason: a drawing could only move, so a line or a box drawn a little off
+had to be drawn again.
+
 ## Redesign deltas
 
 Before: `design/redesign/` draws the main window, the multi-selection, the
@@ -1192,6 +1207,8 @@ names a section holds its detail there.
   of every item".
 - Labels wrap and notes resize by their corners, and a double-click edits
   them. See "Canvas text editing".
+- Arrows and lines move their ends, and rectangles and pen strokes scale by
+  their corners. See "Canvas drawing editing".
 - Weights of 600 use Roboto Medium; egui cannot select a weight, and the
   bundled faces are Regular, Medium, and Bold. See "Dock chrome".
 - The text field focus ring is the light coral `#f0997b`, not `#e06540`.

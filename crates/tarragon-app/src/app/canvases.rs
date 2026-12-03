@@ -165,6 +165,7 @@ impl App {
                 CanvasEvent::SetTextSize { size, frames } => self.apply_text_size(size, &frames),
                 CanvasEvent::AddDrawing { kind, at, size } => self.apply_drawing(at, size, kind),
                 CanvasEvent::Erase { item } => self.erase_drawing(item),
+                CanvasEvent::SetEnds { item, from, to } => self.set_ends(item, from, to),
                 CanvasEvent::Action(action) => self.apply_selection_action(action),
                 CanvasEvent::Undo => self.undo_canvas(),
                 CanvasEvent::Redo => self.redo_canvas(),
@@ -248,10 +249,8 @@ impl App {
             for change in &changes {
                 if let Some(item) = canvas.items.get_mut(change.item) {
                     // A stroke, an arrow, or a line keeps its geometry in its
-                    // points, so they move with the transform.
-                    let origin = item.origin();
-                    item.translate([change.pos[0] - origin[0], change.pos[1] - origin[1]]);
-                    item.transform.size = change.size;
+                    // points, so they move and scale with the transform.
+                    item.fit_to(change.pos, change.size);
                     item.transform.rotation = change.rotation;
                 }
             }

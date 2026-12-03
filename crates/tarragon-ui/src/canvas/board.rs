@@ -64,6 +64,7 @@ impl CanvasView {
         let drawings = &self.drawings;
         let editing = self.editor.as_ref().and_then(|editor| editor.item);
         let preview = &self.preview;
+        let live = self.end_drag.as_ref().map(|drag| &drag.row);
         let drag = self
             .drawing
             .as_ref()
@@ -82,6 +83,7 @@ impl CanvasView {
                         images,
                         texts,
                         drawings,
+                        live,
                         visible,
                     },
                     preview,
@@ -228,6 +230,8 @@ struct PaintRows<'a> {
     images: &'a [CanvasImageRow],
     texts: &'a [super::CanvasTextRow],
     drawings: &'a [super::CanvasDrawingRow],
+    /// The line an end drag is moving, painted in place of its row.
+    live: Option<&'a super::CanvasDrawingRow>,
     visible: Rect,
 }
 
@@ -245,6 +249,7 @@ fn paint_items(
         images,
         texts,
         drawings,
+        live,
         visible,
     } = rows;
     let (mut image, mut text, mut drawing) = (0, 0, 0);
@@ -294,8 +299,12 @@ fn paint_items(
                 content = content.union(row.frame());
                 let moved = preview
                     .get(&row.item)
-                    .map(|transform| row.moved_to(transform));
-                let row = moved.as_ref().unwrap_or(row);
+                    .map(|transform| row.fitted_to(transform));
+                let row = match (moved.as_ref(), live) {
+                    (Some(moved), _) => moved,
+                    (None, Some(live)) if live.item == row.item => live,
+                    (None, _) => row,
+                };
                 if reaches(row.frame(), visible) {
                     super::draw::paint_drawing(ui, row);
                 }

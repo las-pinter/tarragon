@@ -119,4 +119,56 @@ impl App {
         self.canvas_selection.clear();
         self.mark_canvas_edit();
     }
+
+    /// Move the ends of the arrow or line at `item`, as one undo step. A
+    /// locked item, another kind, and ends that did not move change nothing.
+    pub(super) fn set_ends(&mut self, item: usize, from: [f32; 2], to: [f32; 2]) {
+        let Some(open) = &mut self.canvas else {
+            return;
+        };
+        let Some(target) = open.document.canvas().items.get(item) else {
+            return;
+        };
+        let (ItemKind::Arrow {
+            from: old_from,
+            to: old_to,
+            ..
+        }
+        | ItemKind::Line {
+            from: old_from,
+            to: old_to,
+            ..
+        }) = &target.kind
+        else {
+            return;
+        };
+        let same =
+            |a: [f32; 2], b: [f32; 2]| !super::differs(a[0], b[0]) && !super::differs(a[1], b[1]);
+        if target.locked || (same(*old_from, from) && same(*old_to, to)) {
+            return;
+        }
+        open.document.edit(|canvas| {
+            let Some(target) = canvas.items.get_mut(item) else {
+                return;
+            };
+            if let ItemKind::Arrow {
+                from: old_from,
+                to: old_to,
+                ..
+            }
+            | ItemKind::Line {
+                from: old_from,
+                to: old_to,
+                ..
+            } = &mut target.kind
+            {
+                *old_from = from;
+                *old_to = to;
+            }
+            // The transform records the box the ends span.
+            target.transform.pos = [from[0].min(to[0]), from[1].min(to[1])];
+            target.transform.size = [(to[0] - from[0]).abs(), (to[1] - from[1]).abs()];
+        });
+        self.mark_canvas_edit();
+    }
 }

@@ -14,8 +14,10 @@
 use egui::{Key, Pos2, Rect, Response, Ui};
 use tarragon_canvas::{Handle, Transform};
 
+use super::chrome::OUTLINE_PAD;
 use super::geometry::corners_of;
 use super::gesture::Gesture;
+use super::pick::Shape;
 use super::{CanvasImageRow, CanvasView, ItemTransform};
 
 /// The side of a selection handle, in points.
@@ -61,6 +63,7 @@ impl CanvasView {
             // nothing.
             self.drag_select = None;
             self.gesture = None;
+            self.end_drag = None;
             self.preview.clear();
             return;
         }
@@ -71,7 +74,9 @@ impl CanvasView {
             && response.hovered()
             && let Some(point) = scene
         {
-            if let Some(gesture) = self.gesture_at(point) {
+            if self.start_end_drag(point) {
+                // The end handle takes the press before a move of the line.
+            } else if let Some(gesture) = self.gesture_at(point) {
                 self.gesture = Some(gesture);
                 self.preview.clear();
             } else if self.item_at(point).is_none() {
@@ -79,7 +84,9 @@ impl CanvasView {
             }
         }
         if down {
-            if let (Some(gesture), Some(point)) = (&self.gesture, scene) {
+            if let (true, Some(point)) = (self.end_drag.is_some(), scene) {
+                self.follow_end_drag(point);
+            } else if let (Some(gesture), Some(point)) = (&self.gesture, scene) {
                 let mut transforms = gesture.transforms(point, shift);
                 if let Some(handle) = gesture.handle() {
                     self.fit_label_resize(ui.ctx(), handle, &mut transforms);
@@ -95,7 +102,9 @@ impl CanvasView {
             }
         }
         if released {
-            if let Some(gesture) = self.gesture.take() {
+            if self.end_drag.is_some() {
+                self.finish_end_drag(scene);
+            } else if let Some(gesture) = self.gesture.take() {
                 if let Some(point) = scene {
                     let mut changes = gesture.changed(point, shift);
                     if let Some(handle) = gesture.handle() {
@@ -141,7 +150,7 @@ impl CanvasView {
             } else if let Some(row) = self.texts.iter_mut().find(|row| row.item == change.item) {
                 row.rect = change.frame().0;
             } else if let Some(row) = self.drawings.iter_mut().find(|row| row.item == change.item) {
-                *row = row.moved_to(change);
+                *row = row.fitted_to(change);
             }
         }
     }
@@ -152,7 +161,13 @@ impl CanvasView {
         if let Some(pick) = self.single_resizable() {
             let frame = self.pick_frame(&pick);
             let start = pick.start();
-            if let Some(handle) = corner_handle_at(frame, point, HANDLE_HIT / zoom) {
+            // A drawing's handles sit on its outline, clear of its line.
+            let handles = if let Shape::Drawing(_) = pick.shape {
+                (frame.0.expand(OUTLINE_PAD / zoom), frame.1)
+            } else {
+                frame
+            };
+            if let Some(handle) = corner_handle_at(handles, point, HANDLE_HIT / zoom) {
                 return Some(Gesture::resizing(start, handle, point));
             }
             // Only a picture turns.

@@ -1,13 +1,15 @@
-//! The selection chrome: each selected item's outline, the corner handles
-//! of a single resizable item, an image's rotate handle and info chip, and
-//! the selection rectangle. It paints in a foreground layer in screen space,
-//! so it keeps one size at every zoom and never takes the pointer.
+//! The selection chrome: each selected item's outline, the corner handles of
+//! a single resizable item, the end handles of a single arrow or line, an
+//! image's rotate handle and info chip, and the selection rectangle. It paints
+//! in a foreground layer in screen space, so it keeps one size at every zoom
+//! and never takes the pointer.
 
 use egui::{
     Color32, CornerRadius, FontId, Id, LayerId, Order, Painter, Pos2, Rect, Stroke, StrokeKind, Ui,
     Vec2,
 };
 
+use super::ends::END_RADIUS;
 use super::geometry::corners_of;
 use super::pick::Shape;
 use super::selection::{HANDLE_SIZE, ROTATE_GAP};
@@ -25,7 +27,7 @@ const CHIP_NAME_CHARS: usize = 40;
 /// How near zero a rotation must be to read as none in the info chip.
 const NO_ROTATION: f32 = 1e-4;
 /// The room between a drawing and its selection outline, in points.
-const OUTLINE_PAD: f32 = 4.0;
+pub(super) const OUTLINE_PAD: f32 = 4.0;
 
 impl CanvasView {
     /// Paint the selection frames, handles, rotate handle, info chip, and
@@ -43,16 +45,24 @@ impl CanvasView {
         let painter = ui.ctx().layer_painter(layer).with_clip_rect(area);
         let stroke = Stroke::new(2.0, tokens::CORAL_BRIGHT);
         let single = self.single_resizable().map(|pick| pick.item);
+        let line = self.single_line().map(|row| self.live_line(row));
         for pick in self.selected_picks() {
             let (rect, rotation) = self.pick_frame(&pick);
-            let corners: Vec<Pos2> = corners_of(rect, rotation)
+            let mut corners: Vec<Pos2> = corners_of(rect, rotation)
                 .iter()
                 .map(|point| self.scene_to_screen(*point))
                 .collect();
             if let Shape::Drawing(_) = pick.shape {
-                // A drawing's box is its points; the outline clears its line.
+                // A drawing's box is its points; the outline clears its line,
+                // and its handles sit on the outline.
                 let outline = Rect::from_two_pos(corners[0], corners[2]).expand(OUTLINE_PAD);
                 painter.rect_stroke(outline, CornerRadius::ZERO, stroke, StrokeKind::Outside);
+                corners = vec![
+                    outline.left_top(),
+                    outline.right_top(),
+                    outline.right_bottom(),
+                    outline.left_bottom(),
+                ];
             } else {
                 painter.add(egui::Shape::convex_polygon(
                     corners.clone(),
@@ -64,6 +74,19 @@ impl CanvasView {
                 && let Shape::Image(row) = pick.shape
             {
                 self.paint_chip(&painter, row);
+            }
+            if let Some(line) = line.filter(|line| line.item == pick.item)
+                && let Some((from, to)) = line.ends()
+            {
+                for end in [from, to] {
+                    let centre = self.scene_to_screen(end);
+                    painter.circle_filled(centre, END_RADIUS, tokens::TEXT_PRIMARY);
+                    painter.circle_stroke(
+                        centre,
+                        END_RADIUS,
+                        Stroke::new(1.5, tokens::CORAL_BRIGHT),
+                    );
+                }
             }
             if single != Some(pick.item) {
                 continue;

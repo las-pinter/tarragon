@@ -14,7 +14,7 @@ use egui::{Color32, Frame, Margin, Pos2, Rect, Ui};
 use tarragon_canvas::{Crop, Ink};
 
 use self::board::BOARD_SIZE;
-use self::list::LIST_WIDTH;
+use self::list::{LIST_SHARE, LIST_WIDTH, LIST_WIDTH_RANGE};
 use crate::theme::{panel_frame, points};
 use crate::tokens;
 
@@ -349,6 +349,8 @@ pub struct CanvasView {
     ink: egui::Color32,
     /// The open Rename or Delete dialog of the canvas list.
     dialog: Option<manage::CanvasDialog>,
+    /// The share of the sidebar height the canvas list takes.
+    list_share: f32,
 }
 
 impl CanvasView {
@@ -390,6 +392,7 @@ impl CanvasView {
             text_preset: tarragon_canvas::TextSize::M,
             ink: tokens::CORAL_BRIGHT,
             dialog: None,
+            list_share: LIST_SHARE,
         }
     }
 
@@ -434,8 +437,9 @@ impl CanvasView {
     /// Draw the list and the board.
     pub fn show(&mut self, ui: &mut Ui) {
         egui::Panel::left("tarragon-canvas-list")
-            .exact_size(LIST_WIDTH)
-            .resizable(false)
+            .default_size(LIST_WIDTH)
+            .size_range(LIST_WIDTH_RANGE.0..=LIST_WIDTH_RANGE.1)
+            .resizable(true)
             .frame(panel_frame(
                 tokens::BG_SECONDARY,
                 Margin::symmetric(points(tokens::SPACING_M), points(tokens::SPACING_L)),

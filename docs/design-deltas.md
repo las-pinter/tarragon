@@ -1065,6 +1065,38 @@ and width choices sit in a second bar above it.
 Reason: the app draws no icon set for the canvas, and labels need no assets.
 The bar adds Sticky (N) and Line (L); the page draws neither as a tool.
 
+## Canvas sidebar
+
+Before: `design/redesign/canvas.html` draws a 260 px sidebar: the canvas list
+with a "+" icon button, then the IMAGES header with the folder name as a small
+link at its right, then a three-column grid of square thumbnails.
+
+After: the sidebar opens at 260 pt and drags between 220 and 480 pt by its
+edge. The header button reads "+ New". A bar with a grip sits between the list
+and the strip, and a drag on it moves the share of the height each part takes.
+The folder name is a full-width button with a chevron under the IMAGES header.
+The grid fits as many columns of at least 72 pt as the width holds, and each
+thumbnail is fitted inside its square cell, never stretched. Each canvas row
+has a menu (Rename..., Duplicate, Delete...) from a right click or from a "..."
+button that shows on the hovered or selected row.
+
+Reason: reference images come in every aspect, and a square crop or stretch
+misreads them. A wider sidebar and a taller strip help when picking from a big
+folder. The pages draw no way to manage a canvas.
+
+## Canvas empty board
+
+Before: `design/redesign/canvas.html` draws the board with a canvas open only.
+
+After: with no canvas open the board takes the `#16151a` fill without the dot
+grid, and a centred card in the look of the Gallery's empty card says "No
+canvas selected" (or "No canvases yet") with a "New canvas" button. The tool
+bar, minimap, zoom bar, and Export PNG hide. An image dropped on it starts a
+canvas named "Canvas".
+
+Reason: the pages draw no state without a canvas, and a live board with tools
+that act on nothing reads as broken.
+
 ## Redesign deltas
 
 Before: `design/redesign/` draws the main window, the multi-selection, the
@@ -1081,6 +1113,10 @@ names a section holds its detail there.
   before the text. See "Canvas list rows and save mark".
 - The canvas tool bar uses text labels and adds Sticky and Line. See "Canvas
   tool bar".
+- The canvas sidebar resizes, splits, fits its thumbnails, and gives each row
+  a menu. See "Canvas sidebar".
+- The board shows an empty card while no canvas is open. See "Canvas empty
+  board".
 - Weights of 600 use Roboto Medium; egui cannot select a weight, and the
   bundled faces are Regular, Medium, and Bold. See "Dock chrome".
 - The text field focus ring is the light coral `#f0997b`, not `#e06540`.

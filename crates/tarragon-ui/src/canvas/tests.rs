@@ -405,7 +405,7 @@ fn a_row_click_selects_the_canvas_and_asks_to_open_it() {
 fn the_new_button_asks_for_a_canvas() {
     let ctx = crate::test_support::context();
     let mut view = open_view();
-    let at = text_rect(&ctx, &mut view, "+").center();
+    let at = text_rect(&ctx, &mut view, "+ New").center();
     draw(&ctx, &mut view, crate::test_support::click(at));
     assert_eq!(view.take_events(), [CanvasEvent::New]);
 }
@@ -993,4 +993,5 @@ mod draw;
 mod empty;
 mod list;
 mod selection;
+mod sidebar;
 mod text;

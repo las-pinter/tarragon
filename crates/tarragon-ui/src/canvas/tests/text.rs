@@ -710,8 +710,12 @@ fn text_after_placeholder(shapes: &[egui::epaint::ClippedShape]) -> bool {
                     seen.push(true);
                 }
             }
+            // Only the board counts: the sidebar's folder button shares the
+            // placeholder fill.
             egui::epaint::Shape::Rect(rect)
-                if rect.fill == crate::tokens::BG_TERTIARY && rect.rect.width() > 50.0 =>
+                if rect.fill == crate::tokens::BG_TERTIARY
+                    && rect.rect.width() > 50.0
+                    && rect.rect.left() >= super::LIST_WIDTH =>
             {
                 seen.push(false);
             }

@@ -1,20 +1,32 @@
-//! The canvas list in the side panel: the header with the New button, one row
-//! per canvas, and the row menu (Rename, Duplicate, Delete).
+//! The Canvases sidebar: the list with its New button and row menus on top,
+//! a splitter, and the image strip below.
 
 use egui::{
     Align, Button, Color32, CornerRadius, CursorIcon, Id, Layout, Popup, Rect, Response, RichText,
-    ScrollArea, Sense, Ui, vec2,
+    ScrollArea, Sense, Ui, UiBuilder, vec2,
 };
 
 use super::manage::CanvasDialog;
 use super::strip::STRIP_MIN_HEIGHT;
 use super::{CanvasEvent, CanvasRow, CanvasView};
 use crate::popup::Rows;
-use crate::theme::points;
 use crate::tokens;
 
-/// The width of the canvas list, in points.
+/// The width of the sidebar when it opens, in points.
 pub(super) const LIST_WIDTH: f32 = 260.0;
+/// The narrowest and widest the sidebar drags to, in points.
+pub(super) const LIST_WIDTH_RANGE: (f32, f32) = (220.0, 480.0);
+/// The share of the sidebar height the canvas list takes when it opens.
+pub(super) const LIST_SHARE: f32 = 0.35;
+/// The least height of the canvas list part, in points.
+const LIST_MIN_HEIGHT: f32 = 72.0;
+/// The height of the bar between the list and the strip, in points.
+pub(super) const SPLIT_HEIGHT: f32 = 14.0;
+/// The size of the grip painted on that bar, in points.
+const GRIP_WIDTH: f32 = 32.0;
+const GRIP_HEIGHT: f32 = 3.0;
+/// The label of the New button.
+pub(super) const NEW_TEXT: &str = "+ New";
 /// The row height of one canvas in the list, in points.
 const ROW_HEIGHT: f32 = 34.0;
 /// The padding at the left and right edge of a row, in points.
@@ -42,11 +54,8 @@ enum RowAction {
 }
 
 impl CanvasView {
-    /// Draw the canvas list and the image strip.
+    /// Draw the canvas list, the splitter, and the image strip, stacked.
     pub(super) fn list(&mut self, ui: &mut Ui) {
-        let total = ui.available_height();
-        let strip_height = (total * 0.5).max(STRIP_MIN_HEIGHT);
-        let list_height = (total - strip_height - f32::from(points(tokens::SPACING_M))).max(120.0);
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new("CANVASES")
@@ -58,8 +67,8 @@ impl CanvasView {
                 let new = ui
                     .add(
                         Button::new(
-                            RichText::new("+")
-                                .size(tokens::SIZE_TITLE)
+                            RichText::new(NEW_TEXT)
+                                .size(tokens::SIZE_BODY)
                                 .color(tokens::CORAL_STRONG),
                         )
                         .frame(false),
@@ -71,6 +80,30 @@ impl CanvasView {
             });
         });
         ui.add_space(tokens::SPACING_S);
+        let rest = ui.available_rect_before_wrap();
+        let list_height = self.list_height(rest.height());
+        let list_rect = Rect::from_min_size(rest.min, vec2(rest.width(), list_height));
+        let split_rect = Rect::from_min_size(
+            egui::pos2(rest.left(), list_rect.bottom()),
+            vec2(rest.width(), SPLIT_HEIGHT),
+        );
+        let strip_rect = Rect::from_min_max(egui::pos2(rest.left(), split_rect.bottom()), rest.max);
+        ui.scope_builder(UiBuilder::new().max_rect(list_rect), |ui| {
+            self.rows_area(ui);
+        });
+        self.splitter(ui, split_rect, rest.height());
+        ui.scope_builder(UiBuilder::new().max_rect(strip_rect), |ui| self.strip(ui));
+        ui.advance_cursor_after_rect(rest);
+    }
+
+    /// The height of the list part for `total` points of list and strip.
+    fn list_height(&self, total: f32) -> f32 {
+        let most = (total - SPLIT_HEIGHT - STRIP_MIN_HEIGHT).max(LIST_MIN_HEIGHT);
+        (total * self.list_share).clamp(LIST_MIN_HEIGHT.min(most), most)
+    }
+
+    /// Draw the rows and the notice line, scrolled inside their part.
+    fn rows_area(&mut self, ui: &mut Ui) {
         if self.rows.is_empty() {
             ui.label(
                 RichText::new("No canvases yet")
@@ -81,8 +114,8 @@ impl CanvasView {
             let rows = self.rows.clone();
             ScrollArea::vertical()
                 .id_salt("tarragon-canvas-list")
-                .max_height(list_height)
-                .auto_shrink([false, true])
+                .auto_shrink([false, false])
+                .max_height(ui.available_height() - self.notice_height(ui))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = LIST_ROW_GAP;
                     for (index, row) in rows.into_iter().enumerate() {
@@ -98,8 +131,36 @@ impl CanvasView {
                     .color(tokens::CORAL_STRONG),
             );
         }
-        ui.add_space(tokens::SPACING_M);
-        self.strip(ui);
+    }
+
+    /// The room the notice line takes under the rows, or none.
+    fn notice_height(&self, ui: &Ui) -> f32 {
+        if self.notice.is_none() {
+            return 0.0;
+        }
+        let font = egui::FontId::proportional(tokens::SIZE_CAPTION);
+        ui.fonts_mut(|fonts| fonts.row_height(&font)) + tokens::SPACING_S
+    }
+
+    /// The bar between the list and the strip: a drag moves the share of
+    /// `total` points the list takes.
+    fn splitter(&mut self, ui: &mut Ui, rect: Rect, total: f32) {
+        let response = ui
+            .interact(rect, Id::new("tarragon-canvas-split"), Sense::drag())
+            .on_hover_cursor(CursorIcon::ResizeVertical);
+        if response.dragged() && total > 0.0 {
+            let height = self.list_height(total) + response.drag_delta().y;
+            self.list_share = (height / total).clamp(0.0, 1.0);
+        }
+        let active = response.hovered() || response.dragged();
+        let color = if active {
+            tokens::CORAL_STRONG
+        } else {
+            tokens::SURFACE_HIGHLIGHT
+        };
+        let grip = Rect::from_center_size(rect.center(), vec2(GRIP_WIDTH, GRIP_HEIGHT));
+        ui.painter()
+            .rect_filled(grip, CornerRadius::same(tokens::RADIUS_XS), color);
     }
 
     /// Draw one row, open its canvas on a click, and act on its menu.

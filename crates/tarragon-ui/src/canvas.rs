@@ -9,15 +9,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::path::PathBuf;
 
-use egui::{
-    Align, Button, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Pos2, Rect,
-    Response, RichText, ScrollArea, Sense, Ui, vec2,
-};
+use egui::{Color32, Frame, Margin, Pos2, Rect, Ui};
 
 use tarragon_canvas::{Crop, Ink};
 
 use self::board::BOARD_SIZE;
-use self::strip::STRIP_MIN_HEIGHT;
+use self::list::LIST_WIDTH;
 use crate::theme::{panel_frame, points};
 use crate::tokens;
 
@@ -27,6 +24,8 @@ pub(super) mod crop;
 pub(super) mod draw;
 pub(super) mod geometry;
 pub(super) mod gesture;
+pub(super) mod list;
+pub(super) mod manage;
 pub(super) mod overlays;
 pub(super) mod selection;
 pub(super) mod strip;
@@ -45,15 +44,6 @@ pub fn ink_color(ink: Ink) -> Color32 {
     let [red, green, blue, alpha] = ink.rgba;
     Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
-
-/// The width of the canvas list, in points.
-const LIST_WIDTH: f32 = 260.0;
-/// The row height of one canvas in the list, in points.
-const ROW_HEIGHT: f32 = 34.0;
-/// The padding at the left and right edge of a row, in points.
-const ROW_PAD: f32 = 8.0;
-/// The gap between two rows in the list, in points.
-const LIST_ROW_GAP: f32 = 4.0;
 
 /// One canvas the side panel lists.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +102,17 @@ pub enum CanvasEvent {
     New,
     /// The user asked to open the canvas at this path.
     Open(PathBuf),
+    /// The user confirmed a new name for the canvas at `path`.
+    Rename {
+        /// The canvas file.
+        path: PathBuf,
+        /// The new name, without the extension.
+        name: String,
+    },
+    /// The user asked for a copy of the canvas at this path.
+    Duplicate(PathBuf),
+    /// The user confirmed that the canvas at this path goes to the Trash.
+    Delete(PathBuf),
     /// The user asked for the strip's folder.
     PickStripFolder,
     /// The user asked the strip to follow the Gallery's folder again.
@@ -345,6 +346,8 @@ pub struct CanvasView {
     text_preset: tarragon_canvas::TextSize,
     /// The ink a new text item takes.
     ink: egui::Color32,
+    /// The open Rename or Delete dialog of the canvas list.
+    dialog: Option<manage::CanvasDialog>,
 }
 
 impl CanvasView {
@@ -385,6 +388,7 @@ impl CanvasView {
             editor: None,
             text_preset: tarragon_canvas::TextSize::M,
             ink: tokens::CORAL_BRIGHT,
+            dialog: None,
         }
     }
 
@@ -436,111 +440,13 @@ impl CanvasView {
                 Margin::symmetric(points(tokens::SPACING_M), points(tokens::SPACING_L)),
             ))
             .show(ui, |ui| self.list(ui));
+        // Drawn before the board, so the dialog takes Escape and Enter first,
+        // and the board keys stay off while it is open.
+        self.show_dialog(ui.ctx());
+        self.keys_blocked |= self.dialog.is_some();
         egui::CentralPanel::default()
             .frame(Frame::NONE)
             .show(ui, |ui| self.board(ui));
-    }
-
-    /// Draw the canvas list and the image strip.
-    fn list(&mut self, ui: &mut Ui) {
-        let total = ui.available_height();
-        let strip_height = (total * 0.5).max(STRIP_MIN_HEIGHT);
-        let list_height = (total - strip_height - f32::from(points(tokens::SPACING_M))).max(120.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("CANVASES")
-                    .size(tokens::SIZE_CAPTION)
-                    .color(tokens::TEXT_SECONDARY)
-                    .strong(),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let new = ui
-                    .add(
-                        Button::new(
-                            RichText::new("+")
-                                .size(tokens::SIZE_TITLE)
-                                .color(tokens::CORAL_STRONG),
-                        )
-                        .frame(false),
-                    )
-                    .on_hover_text("New canvas");
-                if new.clicked() {
-                    self.events.push(CanvasEvent::New);
-                }
-            });
-        });
-        ui.add_space(tokens::SPACING_S);
-        if self.rows.is_empty() {
-            ui.label(
-                RichText::new("No canvases yet")
-                    .size(tokens::SIZE_BODY)
-                    .color(tokens::TEXT_SECONDARY),
-            );
-        } else {
-            let rows = self.rows.clone();
-            ScrollArea::vertical()
-                .id_salt("tarragon-canvas-list")
-                .max_height(list_height)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = LIST_ROW_GAP;
-                    for (index, row) in rows.into_iter().enumerate() {
-                        let selected = self.selected.as_deref() == Some(row.path.as_path());
-                        let response = Self::draw_row(ui, &row, selected, index);
-                        if response.clicked() {
-                            self.selected = Some(row.path.clone());
-                            self.events.push(CanvasEvent::Open(row.path));
-                        }
-                    }
-                });
-        }
-        if let Some(text) = &self.notice {
-            ui.add_space(tokens::SPACING_S);
-            ui.label(
-                RichText::new(text)
-                    .size(tokens::SIZE_CAPTION)
-                    .color(tokens::CORAL_STRONG),
-            );
-        }
-        ui.add_space(tokens::SPACING_M);
-        self.strip(ui);
-    }
-
-    /// Draw one canvas row at the full width and report the click.
-    fn draw_row(ui: &mut Ui, row: &CanvasRow, selected: bool, index: usize) -> Response {
-        let (rect, _) =
-            ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
-        let response = ui.interact(
-            rect,
-            Id::new(("tarragon-canvas-row", index)),
-            Sense::click(),
-        );
-        let (fill, mut text_color) = crate::sidebar::row::row_colors(selected, response.hovered());
-        if row.missing {
-            // A missing canvas keeps the lowest readable text for its fill.
-            text_color = if fill == Color32::TRANSPARENT {
-                tokens::TEXT_SECONDARY
-            } else {
-                tokens::TEXT_TERTIARY
-            };
-        }
-        let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(tokens::RADIUS_M), fill);
-        let name = if row.missing {
-            format!("{} (missing)", row.name)
-        } else {
-            row.name.clone()
-        };
-        crate::sidebar::row::paint_name(
-            painter,
-            &name,
-            rect.left() + ROW_PAD,
-            rect.right() - ROW_PAD,
-            rect,
-            text_color,
-            selected,
-        );
-        response.on_hover_cursor(CursorIcon::PointingHand)
     }
 
     /// Replace the images the board paints, in z order.

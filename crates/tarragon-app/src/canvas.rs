@@ -118,7 +118,7 @@ pub enum StoreError {
 }
 
 /// The function that moves paths to the trash; tests replace it.
-type TrashOp = fn(&[PathBuf]) -> Vec<(PathBuf, FileOpError)>;
+pub(crate) type TrashOp = fn(&[PathBuf]) -> Vec<(PathBuf, FileOpError)>;
 
 /// The canvas files: the managed folder and the external list.
 #[derive(Clone)]
@@ -137,7 +137,11 @@ impl CanvasStore {
 
     /// The store tests use, with the trash replaced.
     #[cfg(test)]
-    fn with_trash(data_root: impl Into<PathBuf>, db: Arc<Database>, trash: TrashOp) -> Self {
+    pub(crate) fn with_trash(
+        data_root: impl Into<PathBuf>,
+        db: Arc<Database>,
+        trash: TrashOp,
+    ) -> Self {
         Self::build(data_root, db, trash)
     }
 

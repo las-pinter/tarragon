@@ -24,6 +24,7 @@ mod actions;
 mod drawings;
 pub(super) mod export;
 mod links;
+mod manage;
 mod strip;
 mod texts;
 mod textures;
@@ -129,6 +130,9 @@ impl App {
                 CanvasEvent::Open(path) => {
                     self.open_canvas(ctx, &path);
                 }
+                CanvasEvent::Rename { path, name } => self.rename_canvas(ctx, &path, &name),
+                CanvasEvent::Duplicate(path) => self.duplicate_canvas(ctx, &path),
+                CanvasEvent::Delete(path) => self.delete_canvas(&path),
                 CanvasEvent::PickStripFolder => {
                     let start = self.canvas_strip.shown.clone();
                     ask_dialog(ctx, Purpose::CanvasStrip, start);
@@ -424,23 +428,30 @@ impl App {
             }
             Err(error) => {
                 tracing::warn!("cannot open the canvas {}: {error}", path.display());
-                self.reset_canvas_textures();
-                self.canvas = None;
-                // The gate cannot clear the rows itself: with no canvas open
-                // and no cached revision the two compare equal, so clear here.
-                self.canvas_revision = None;
-                self.publish_item_rows();
-                self.canvas_missing.clear();
-                self.canvas_failed.clear();
-                self.canvas_selection.clear();
-                let canvas = self.shell.canvas_mut();
-                canvas.select(None);
-                canvas.set_save_state(SaveState::None);
-                canvas.set_selection(&[]);
-                canvas.reset_gesture();
+                self.close_canvas();
                 false
             }
         }
+    }
+
+    /// Leave no canvas open. A pending debounced edit is dropped, so the
+    /// caller writes it first when it must survive.
+    pub(super) fn close_canvas(&mut self) {
+        self.reset_canvas_textures();
+        self.canvas = None;
+        self.canvas_autosave = Autosave::new();
+        // The gate cannot clear the rows itself: with no canvas open and no
+        // cached revision the two compare equal, so clear here.
+        self.canvas_revision = None;
+        self.publish_item_rows();
+        self.canvas_missing.clear();
+        self.canvas_failed.clear();
+        self.canvas_selection.clear();
+        let canvas = self.shell.canvas_mut();
+        canvas.select(None);
+        canvas.set_save_state(SaveState::None);
+        canvas.set_selection(&[]);
+        canvas.reset_gesture();
     }
 
     /// Read the store's list into the view and the tile menu. A failed read

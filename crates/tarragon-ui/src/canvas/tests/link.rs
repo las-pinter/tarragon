@@ -181,3 +181,33 @@ fn a_paste_on_the_empty_board_asks_the_app_to_paste() {
     assert!(at.is_some(), "the empty board maps into the scene");
     assert_eq!(view.take_events(), [CanvasEvent::PasteLink { at }]);
 }
+
+#[test]
+fn ctrl_v_on_the_board_asks_the_app_to_paste() {
+    let ctx = crate::test_support::context();
+    let mut view = open_view();
+    // The first frame records the board area.
+    draw(&ctx, &mut view, Vec::new());
+    let centre = view.board_area.center();
+    let paste = || vec![Event::Paste("https://example.com/a.png".to_owned())];
+
+    let mut events = vec![Event::PointerMoved(centre)];
+    events.extend(paste());
+    draw(&ctx, &mut view, events);
+    let at = view.point_to_scene(centre);
+    assert!(at.is_some(), "the board centre maps into the scene");
+    assert_eq!(view.take_events(), [CanvasEvent::PasteLink { at }]);
+
+    // The pointer beside the board does not paste onto it.
+    let mut events = vec![Event::PointerMoved(Pos2::new(10.0, 10.0))];
+    events.extend(paste());
+    draw(&ctx, &mut view, events);
+    assert_eq!(view.take_events(), []);
+
+    // A window over the board owns the keyboard, so the board does not paste.
+    view.set_keys_blocked(true);
+    let mut events = vec![Event::PointerMoved(centre)];
+    events.extend(paste());
+    draw(&ctx, &mut view, events);
+    assert_eq!(view.take_events(), []);
+}

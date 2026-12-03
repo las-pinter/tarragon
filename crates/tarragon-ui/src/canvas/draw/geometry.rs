@@ -27,7 +27,7 @@ pub(super) fn smooth_stroke(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
 }
 
 /// The transform of a stroke: its bounds, at least one point wide.
-pub(super) fn points_bounds(points: &[[f32; 2]]) -> ([f32; 2], [f32; 2]) {
+pub(in crate::canvas) fn points_bounds(points: &[[f32; 2]]) -> ([f32; 2], [f32; 2]) {
     let mut min = points[0];
     let mut max = points[0];
     for point in points {
@@ -38,14 +38,14 @@ pub(super) fn points_bounds(points: &[[f32; 2]]) -> ([f32; 2], [f32; 2]) {
 }
 
 /// The transform of a two-corner shape: the bounding box.
-pub(super) fn corners_bounds(from: [f32; 2], to: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+pub(in crate::canvas) fn corners_bounds(from: [f32; 2], to: [f32; 2]) -> ([f32; 2], [f32; 2]) {
     let min = [from[0].min(to[0]), from[1].min(to[1])];
     let max = [from[0].max(to[0]), from[1].max(to[1])];
     (min, [max[0] - min[0], max[1] - min[1]])
 }
 
 /// Whether a scene point lies within `tolerance` of a drawing.
-pub(super) fn drawing_hit(kind: &DrawingKind, point: [f32; 2], tolerance: f32) -> bool {
+pub(in crate::canvas) fn drawing_hit(kind: &DrawingKind, point: [f32; 2], tolerance: f32) -> bool {
     match kind {
         DrawingKind::Stroke { points, .. } => {
             if points.len() == 1 {

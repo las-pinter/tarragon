@@ -29,6 +29,7 @@ impl App {
                 text: text.clone(),
                 kind,
                 ink: ink_color(*ink),
+                locked: item.locked,
             });
         }
         self.shell.canvas_mut().set_texts(rows);

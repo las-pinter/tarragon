@@ -30,6 +30,7 @@ pub(super) mod link;
 pub(super) mod list;
 pub(super) mod manage;
 pub(super) mod overlays;
+pub(super) mod pick;
 pub(super) mod selection;
 pub(super) mod strip;
 pub(super) mod text;

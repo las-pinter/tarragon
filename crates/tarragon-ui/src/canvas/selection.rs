@@ -1,6 +1,7 @@
-//! The board selection: primary-click selection, the rubber band, the move,
-//! resize, and rotate gestures, and the selection chrome (frames, corner
-//! handles, the rotate handle, and the info chip).
+//! The board selection: primary-click selection of every item kind, the
+//! rubber band, the move gesture for every kind, the image resize and rotate
+//! gestures, and the selection chrome (frames, corner handles, the rotate
+//! handle, and the info chip).
 //!
 //! Input is read from raw primary-pointer state and the scene point under the
 //! pointer, because an egui drag only starts after its own threshold. Painting
@@ -37,6 +38,9 @@ const CHIP_GAP: f32 = 24.0;
 const CHIP_PAD: f32 = 6.0;
 /// The longest name the info chip shows, in characters.
 const CHIP_NAME_CHARS: usize = 40;
+/// The room between a text or a drawing and its selection outline, in
+/// points.
+const OUTLINE_PAD: f32 = 4.0;
 /// How near zero a rotation must be to read as none in the info chip.
 const NO_ROTATION: f32 = 1e-4;
 
@@ -140,11 +144,15 @@ impl CanvasView {
         }
     }
 
-    /// Move the image rows to the transforms a finished gesture committed.
+    /// Move the rows to the transforms a finished gesture committed.
     fn place_rows(&mut self, changes: &[ItemTransform]) {
         for change in changes {
             if let Some(row) = self.images.iter_mut().find(|row| row.item == change.item) {
                 (row.rect, row.rotation) = change.frame();
+            } else if let Some(row) = self.texts.iter_mut().find(|row| row.item == change.item) {
+                row.rect = change.frame().0;
+            } else if let Some(row) = self.drawings.iter_mut().find(|row| row.item == change.item) {
+                *row = row.moved_to(change);
             }
         }
     }
@@ -166,18 +174,16 @@ impl CanvasView {
             }
         }
         // A press on a selected, unlocked item moves the whole selection.
-        let hit = self.images.iter().any(|row| {
-            self.selection.contains(&row.item) && !row.locked && row_contains(row, point)
-        });
-        if !hit {
+        let tolerance = self.pick_tolerance();
+        let movable: Vec<_> = self
+            .selected_picks()
+            .into_iter()
+            .filter(|pick| !pick.locked)
+            .collect();
+        if !movable.iter().any(|pick| pick.contains(point, tolerance)) {
             return None;
         }
-        let items: Vec<ItemTransform> = self
-            .images
-            .iter()
-            .filter(|row| self.selection.contains(&row.item) && !row.locked)
-            .map(row_transform)
-            .collect();
+        let items: Vec<ItemTransform> = movable.iter().map(super::pick::Pick::start).collect();
         (!items.is_empty()).then(|| Gesture::moving(items, point))
     }
 
@@ -242,25 +248,23 @@ impl CanvasView {
         screen.and_then(|screen| self.point_to_scene(screen))
     }
 
-    /// The topmost item whose turned frame holds `point`, in scene points.
+    /// The topmost item under `point`, in scene points, of any kind.
     pub(super) fn item_at(&self, point: [f32; 2]) -> Option<usize> {
-        self.images
-            .iter()
+        let tolerance = self.pick_tolerance();
+        self.picks()
+            .into_iter()
             .rev()
-            .find(|row| row_contains(row, point))
-            .map(|row| row.item)
+            .find(|pick| pick.contains(point, tolerance))
+            .map(|pick| pick.item)
     }
 
-    /// The items whose turned frame meets `band`, in scene points.
+    /// The items `band` meets, in scene points, in document order.
     fn items_in(&self, band: Rect) -> Vec<usize> {
-        let mut items: Vec<usize> = self
-            .images
-            .iter()
-            .filter(|row| turned_meets_band(row, band))
-            .map(|row| row.item)
-            .collect();
-        items.sort_unstable();
-        items
+        self.picks()
+            .into_iter()
+            .filter(|pick| pick.meets(band))
+            .map(|pick| pick.item)
+            .collect()
     }
 
     /// A scene point as a screen point, matching [`CanvasView::point_to_scene`].
@@ -294,11 +298,18 @@ impl CanvasView {
         } else {
             None
         };
-        for row in &self.images {
-            if !self.selection.contains(&row.item) {
+        for pick in self.selected_picks() {
+            let (rect, rotation) = self.pick_frame(&pick);
+            let super::pick::Shape::Image(row) = pick.shape else {
+                // A text or a drawing shows its box, with room for its line.
+                let outline = Rect::from_two_pos(
+                    self.scene_to_screen([rect.min.x, rect.min.y]),
+                    self.scene_to_screen([rect.max.x, rect.max.y]),
+                )
+                .expand(OUTLINE_PAD);
+                painter.rect_stroke(outline, CornerRadius::ZERO, stroke, StrokeKind::Outside);
                 continue;
-            }
-            let (rect, rotation) = self.frame_of(row);
+            };
             let corners: Vec<Pos2> = corners_of(rect, rotation)
                 .iter()
                 .map(|point| self.scene_to_screen(*point))
@@ -428,7 +439,7 @@ fn row_transform(row: &CanvasImageRow) -> ItemTransform {
 /// An axis-aligned bounding box would over-select a rotated item whenever the
 /// rotation is not a multiple of 90 degrees, so the test uses the turned
 /// frame's own axes as well.
-fn turned_meets_band(row: &CanvasImageRow, band: Rect) -> bool {
+pub(super) fn turned_meets_band(row: &CanvasImageRow, band: Rect) -> bool {
     let centre = row.rect.center();
     let (sin, cos) = row.rotation.sin_cos();
     // The turned frame's local axes and half extents.

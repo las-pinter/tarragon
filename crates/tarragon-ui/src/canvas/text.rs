@@ -61,6 +61,8 @@ pub struct CanvasTextRow {
     pub kind: TextKind,
     /// The text colour.
     pub ink: Color32,
+    /// Whether the item is locked (it ignores moves).
+    pub locked: bool,
 }
 
 /// The note text size, in scene points.

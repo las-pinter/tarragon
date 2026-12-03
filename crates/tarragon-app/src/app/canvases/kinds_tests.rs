@@ -1,0 +1,103 @@
+//! Moving and copying every item kind: the points of a stroke, an arrow, and
+//! a line travel with the item.
+
+use tarragon_canvas::{Ink, Item, ItemKind, TextSize, Transform};
+use tarragon_ui::canvas::{ItemTransform, SelectionAction};
+
+use crate::app::preview_tests::Rig;
+
+const INK: Ink = Ink {
+    rgba: [0, 0, 0, 255],
+};
+
+/// A rig whose open canvas holds an arrow from (10, 20) to (110, 60) and a
+/// text label at (200, 0).
+fn rig_with_arrow_and_text() -> Rig {
+    let mut rig = Rig::new(&[], &[], 1);
+    rig.app.create_canvas(&rig.ctx);
+    let open = rig.app.canvas.as_mut().expect("the canvas opens");
+    open.document.edit(|canvas| {
+        canvas.items = vec![
+            Item {
+                transform: Transform::new([10.0, 20.0], [100.0, 40.0]),
+                locked: false,
+                kind: ItemKind::Arrow {
+                    ink: INK,
+                    width: 2.0,
+                    from: [10.0, 20.0],
+                    to: [110.0, 60.0],
+                },
+            },
+            Item {
+                transform: Transform::new([200.0, 0.0], [80.0, 30.0]),
+                locked: false,
+                kind: ItemKind::Text {
+                    text: "Note".to_owned(),
+                    size: TextSize::M,
+                    ink: INK,
+                },
+            },
+        ];
+    });
+    rig
+}
+
+/// The items of the open canvas.
+fn items(rig: &Rig) -> Vec<Item> {
+    rig.app
+        .canvas
+        .as_ref()
+        .expect("the canvas opens")
+        .document
+        .canvas()
+        .items
+        .clone()
+}
+
+/// The ends of the arrow at `index`.
+fn arrow_ends(rig: &Rig, index: usize) -> ([f32; 2], [f32; 2]) {
+    match items(rig)[index].kind {
+        ItemKind::Arrow { from, to, .. } => (from, to),
+        ref other => panic!("item {index} is {other:?}"),
+    }
+}
+
+#[test]
+fn a_moved_arrow_takes_its_points_along() {
+    let mut rig = rig_with_arrow_and_text();
+
+    rig.app.apply_transform_items(vec![ItemTransform {
+        item: 0,
+        pos: [40.0, 70.0],
+        size: [100.0, 40.0],
+        rotation: 0.0,
+    }]);
+
+    assert_eq!(arrow_ends(&rig, 0), ([40.0, 70.0], [140.0, 110.0]));
+    assert_eq!(items(&rig)[0].transform.pos, [40.0, 70.0]);
+}
+
+#[test]
+fn a_moved_text_takes_the_new_position() {
+    let mut rig = rig_with_arrow_and_text();
+
+    rig.app.apply_transform_items(vec![ItemTransform {
+        item: 1,
+        pos: [250.0, 40.0],
+        size: [80.0, 30.0],
+        rotation: 0.0,
+    }]);
+
+    assert_eq!(items(&rig)[1].transform.pos, [250.0, 40.0]);
+}
+
+#[test]
+fn a_duplicated_arrow_lands_beside_the_original() {
+    let mut rig = rig_with_arrow_and_text();
+    rig.app.canvas_selection = vec![0];
+
+    rig.app.apply_selection_action(SelectionAction::Duplicate);
+
+    assert_eq!(arrow_ends(&rig, 2), ([30.0, 40.0], [130.0, 80.0]));
+    assert_eq!(arrow_ends(&rig, 0), ([10.0, 20.0], [110.0, 60.0]));
+}

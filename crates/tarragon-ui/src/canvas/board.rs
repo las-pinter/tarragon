@@ -273,17 +273,30 @@ fn paint_items(
                 image += 1;
             }
             1 => {
-                content = content.union(texts[text].rect);
-                if reaches(texts[text].rect, visible) {
-                    super::text::paint_text(ui, &texts[text], editing);
+                let row = &texts[text];
+                content = content.union(row.rect);
+                // A move preview paints the item where the drag has it.
+                let moved = preview
+                    .get(&row.item)
+                    .map(|transform| super::CanvasTextRow {
+                        rect: transform.frame().0,
+                        ..row.clone()
+                    });
+                let row = moved.as_ref().unwrap_or(row);
+                if reaches(row.rect, visible) {
+                    super::text::paint_text(ui, row, editing);
                 }
                 text += 1;
             }
             _ => {
-                let frame = drawings[drawing].frame();
-                content = content.union(frame);
-                if reaches(frame, visible) {
-                    super::draw::paint_drawing(ui, &drawings[drawing]);
+                let row = &drawings[drawing];
+                content = content.union(row.frame());
+                let moved = preview
+                    .get(&row.item)
+                    .map(|transform| row.moved_to(transform));
+                let row = moved.as_ref().unwrap_or(row);
+                if reaches(row.frame(), visible) {
+                    super::draw::paint_drawing(ui, row);
                 }
                 drawing += 1;
             }

@@ -45,8 +45,8 @@ time.
 - **Favorites.** Pin the folders you use most to the sidebar. Drag to reorder.
 - **Inspiration Canvas.** Collect images on a free board for a moodboard or a
   reference sheet. Move, resize, rotate, and crop them; add text, sticky
-  notes, arrows, and pen strokes; paste image links; export the board as a
-  PNG. Canvases save on their own.
+  notes, arrows, and pen strokes, and reshape them later; paste image links;
+  export the board as a PNG. Canvases save on their own.
 - **Open in your editor.** Double-click to open a file in the app your system
   uses for it, such as Krita, GIMP, or Photoshop. The arrow next to Open lists
   the other apps.
@@ -132,9 +132,12 @@ Tarragon is already running, the folder opens in that window.
 - **Favorites.** Select a folder and choose **Add current folder** under
   Favorites. Drag a favorite to reorder the list, or right-click it and
   choose **Remove**.
-- **Canvases.** Switch to **Canvases** in the top bar and click **+** to start
-  a board. Drag pictures from the image strip, or right-click images in the
-  Gallery and choose **Add to canvas**. Paste an image link with Ctrl+V.
+- **Canvases.** Switch to **Canvases** in the top bar and click **+ New** to
+  start a board, or drop a picture on the empty board. Drag pictures from the
+  image strip, or right-click images in the Gallery and choose **Add to
+  canvas**. Add an image link with **+ Link**, the board's right-click menu,
+  or Ctrl+V. Double-click a label or note to edit it. Drag a corner handle to
+  resize an item, or an end handle to move one end of an arrow or a line.
   **Export PNG** saves the board or the selection.
 - **Copy and paste.** On Linux, copied files stay on the clipboard while
   Tarragon runs.

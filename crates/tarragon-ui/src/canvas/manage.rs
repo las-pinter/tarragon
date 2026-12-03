@@ -5,14 +5,11 @@ use std::path::PathBuf;
 
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
-use egui::{
-    Align, Align2, Button, Context, Event, Id, Key, Label, Layout, Modifiers, RichText, TextEdit,
-    Ui, vec2,
-};
+use egui::{Align2, Button, Context, Event, Id, Key, Label, Modifiers, RichText, TextEdit, vec2};
 use tarragon_core::file_name::validate_file_stem;
 
 use super::{CanvasEvent, CanvasRow, CanvasView};
-use crate::theme::dialog_frame;
+use crate::theme::{dialog_buttons, dialog_frame};
 use crate::{backdrop, tokens};
 
 /// Window width, in points.
@@ -197,7 +194,7 @@ fn show_rename(
                 response.request_focus();
             }
             let (mut clicked_ok, mut cancel) = (false, false);
-            button_row(ui, |ui| {
+            dialog_buttons(ui, |ui| {
                 clicked_ok = ui.add_enabled(ok, Button::new("OK")).clicked();
                 cancel = ui.button("Cancel").clicked();
             });
@@ -246,7 +243,7 @@ fn show_delete(
             ui.set_width(WIDTH);
             ui.add(Label::new(question).wrap());
             ui.add_space(tokens::SPACING_S);
-            button_row(ui, |ui| {
+            dialog_buttons(ui, |ui| {
                 let confirm = ui.add(Button::new(confirm_text));
                 let cancel = ui.button("Cancel");
                 if *fresh {
@@ -265,13 +262,6 @@ fn show_delete(
             });
         });
     step
-}
-
-/// Lay out a row of buttons from the right, one button high. A plain
-/// right-to-left layout takes all the height left, which grows the window.
-fn button_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
-    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), add);
 }
 
 /// Take every Enter key event out of the input, so a focused button never

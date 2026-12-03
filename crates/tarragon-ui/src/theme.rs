@@ -143,6 +143,13 @@ pub(crate) fn dialog_frame() -> Frame {
         .shadow(Shadow::NONE)
 }
 
+/// Lay out a dialog's buttons from the right, one button high. A plain
+/// right-to-left layout takes all the height left, which grows the window.
+pub(crate) fn dialog_buttons(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), add);
+}
+
 /// Style the dock tab bar as the panel title strip: tertiary fill, the strip
 /// padding, and no boxes or lines around the tab.
 ///

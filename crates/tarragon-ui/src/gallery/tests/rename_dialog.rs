@@ -325,3 +325,19 @@ fn a_rename_does_not_open_while_a_delete_dialog_is_open() {
     }
     assert!(gallery.delete_open(), "the Delete dialog stayed");
 }
+
+#[test]
+fn the_window_ends_just_below_its_buttons() {
+    let (ctx, mut gallery) = open("a.png");
+    let seen = texts(&ctx, &mut gallery, Vec::new());
+    let (_, ok) = seen
+        .iter()
+        .find(|(text, _)| text == "OK")
+        .expect("the OK button is drawn");
+    let window = ctx
+        .memory(|memory| memory.area_rect(Id::new(Some("Rename"))))
+        .expect("the dialog window was drawn");
+    // Below the label: half a button, the frame margin, and nothing more.
+    let below = window.bottom() - ok.bottom();
+    assert!(below < 24.0, "{below} points of empty window under OK");
+}

@@ -348,10 +348,12 @@ fn a_selected_text_shows_a_coral_outline_around_it() {
 
     let label_box = Rect::from_min_max(box_min, box_max);
     let outlined = shapes.iter().any(|clipped| match &clipped.shape {
-        egui::epaint::Shape::Rect(rect) => {
-            rect.stroke.color == crate::tokens::CORAL_BRIGHT
-                && rect.rect.contains_rect(label_box)
-                && rect.rect.width() < label_box.width() + 20.0
+        egui::epaint::Shape::Path(path) => {
+            let bounds = Rect::from_points(&path.points);
+            path.closed
+                && path.stroke.color == egui::epaint::ColorMode::Solid(crate::tokens::CORAL_BRIGHT)
+                && (bounds.min - label_box.min).length() < 1.0
+                && (bounds.max - label_box.max).length() < 1.0
         }
         _ => false,
     });

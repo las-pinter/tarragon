@@ -77,6 +77,11 @@ impl Pick<'_> {
         }
     }
 
+    /// Whether a corner drag resizes the item.
+    pub(super) fn resizes(&self) -> bool {
+        matches!(self.shape, Shape::Image(_) | Shape::Text(_))
+    }
+
     /// Whether the item is a picture.
     pub(super) fn is_image(&self) -> bool {
         matches!(self.shape, Shape::Image(_))
@@ -104,6 +109,16 @@ impl CanvasView {
         let mut picks: Vec<Pick<'_>> = images.chain(texts).chain(drawings).collect();
         picks.sort_by_key(|pick| pick.item);
         picks
+    }
+
+    /// The single selected item when it is unlocked and resizes by its
+    /// corners.
+    pub(super) fn single_resizable(&self) -> Option<Pick<'_>> {
+        if self.selection.len() != 1 {
+            return None;
+        }
+        let pick = self.selected_picks().into_iter().next()?;
+        (!pick.locked && pick.resizes()).then_some(pick)
     }
 
     /// The selected items, bottom first.

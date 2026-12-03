@@ -1143,6 +1143,28 @@ image. Resize and rotate handles stay on a single image.
 Reason: text, notes, and drawings could not be moved, and the only way to
 delete a note was to erase its text.
 
+## Canvas text editing
+
+Before: `design/redesign/canvas.html` draws a label on one line and a note at
+one size, edited with the Text or Sticky tool.
+
+After: a double-click with the Select tool edits a label or a note in place;
+the selection chrome hides while the editor is open. A single selected label
+or note shows corner handles and no rotate handle. A label's corner drag sets
+the width it wraps at and its height follows the lines; the font stays at its
+preset. A note's corner drag sets its size. An edit keeps a note's size and a
+wrapped label's width. A selected label or note shows a coral frame on its
+edges; a drawing's frame stands a few points off its line. A locked label or
+note keeps its size. For a selection of labels only, the toolbar adds S, M,
+L, and XL after a divider, the shared preset in coral, hidden while an editor
+is open; a wrapped label's width grows or shrinks with the font so its lines
+break where they did. A label dragged wider than its text counts as one
+line, so a preset fits it to its text again. The PNG export wraps a label at
+its frame as the board does.
+
+Reason: a label could only grow along one line and a note never changed size,
+so neither could be fitted to the board around it.
+
 ## Redesign deltas
 
 Before: `design/redesign/` draws the main window, the multi-selection, the
@@ -1168,6 +1190,8 @@ names a section holds its detail there.
   links".
 - Every item kind selects and moves, not only images. See "Canvas selection
   of every item".
+- Labels wrap and notes resize by their corners, and a double-click edits
+  them. See "Canvas text editing".
 - Weights of 600 use Roboto Medium; egui cannot select a weight, and the
   bundled faces are Regular, Medium, and Bold. See "Dock chrome".
 - The text field focus ring is the light coral `#f0997b`, not `#e06540`.

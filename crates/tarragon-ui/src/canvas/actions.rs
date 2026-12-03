@@ -5,6 +5,8 @@ use egui::{
     RichText, Ui,
 };
 
+use tarragon_canvas::TextSize;
+
 use super::{CanvasEvent, CanvasView, SelectionAction};
 use crate::theme::points;
 use crate::tokens;
@@ -55,6 +57,34 @@ const BUTTONS: [(&str, Toolbar); 6] = [
     ("Crop", Toolbar::Crop),
     ("Lock", Toolbar::Action(SelectionAction::ToggleLock)),
 ];
+
+/// The label size presets and their toolbar names.
+const PRESETS: [(&str, TextSize); 4] = [
+    ("S", TextSize::S),
+    ("M", TextSize::M),
+    ("L", TextSize::L),
+    ("XL", TextSize::Xl),
+];
+
+/// Draw the size preset buttons; the preset every selected label shares
+/// shows in coral. Returns the preset clicked.
+fn preset_buttons(ui: &mut Ui, presets: &[TextSize]) -> Option<TextSize> {
+    let mut picked = None;
+    for (label, size) in PRESETS {
+        let colour = if presets.iter().all(|preset| *preset == size) {
+            tokens::CORAL_BRIGHT
+        } else {
+            tokens::TEXT_PRIMARY
+        };
+        let text = RichText::new(label)
+            .size(tokens::SIZE_CAPTION)
+            .color(colour);
+        if ui.add(Button::new(text).frame(false)).clicked() {
+            picked = Some(size);
+        }
+    }
+    picked
+}
 
 /// Whether a toolbar button acts on pictures only.
 fn image_only(button: Toolbar) -> bool {
@@ -146,6 +176,15 @@ impl CanvasView {
             .selected_picks()
             .iter()
             .all(super::pick::Pick::is_image);
+        // A selection of labels only takes a size preset. An open editor
+        // would commit the old preset and frame over it, so the presets wait
+        // until it closes.
+        let presets = if self.editor.is_some() {
+            None
+        } else {
+            self.selected_label_presets()
+        };
+        let mut preset = None;
         Area::new(Id::new("tarragon-canvas-toolbar"))
             .order(Order::Foreground)
             .pivot(Align2::CENTER_TOP)
@@ -170,9 +209,19 @@ impl CanvasView {
                                     chosen = Some(action);
                                 }
                             }
+                            if let Some(presets) = &presets {
+                                ui.separator();
+                                preset = preset_buttons(ui, presets);
+                            }
                         });
                     });
             });
+        if let Some(size) = preset {
+            let frames = self.preset_frames(ui.ctx(), size);
+            self.push_change(CanvasEvent::SetTextSize { size, frames });
+            ui.ctx().request_repaint();
+            return;
+        }
         if chosen.is_some() {
             // A toolbar action changes the document; the editor's text goes
             // first so it is not silently dropped.

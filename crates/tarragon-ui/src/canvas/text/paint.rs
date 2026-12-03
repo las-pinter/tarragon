@@ -1,6 +1,6 @@
 //! The painting of text items and sticky notes.
 
-use egui::{Align2, Color32, CornerRadius, FontId, Ui, vec2};
+use egui::{Color32, CornerRadius, FontId, Ui, vec2};
 
 use super::{
     CanvasTextRow, STICKY_PAD, STICKY_POINTS, STICKY_RADIUS, STICKY_TINT_ALPHA, TextKind,
@@ -17,7 +17,14 @@ pub(in crate::canvas) fn paint_text(ui: &Ui, row: &CanvasTextRow, editing: Optio
     match row.kind {
         TextKind::Text(_) => {
             let font = FontId::proportional(scene_font(row.kind));
-            painter.text(row.rect.min, Align2::LEFT_TOP, &row.text, font, row.ink);
+            // A label wraps at its frame; a label measured on one line fits.
+            let galley = painter.layout(
+                row.text.clone(),
+                font,
+                row.ink,
+                super::fit::label_wrap(row.rect.width()),
+            );
+            painter.galley(row.rect.min, galley, row.ink);
         }
         TextKind::Sticky => {
             let background = Color32::from_rgba_unmultiplied(

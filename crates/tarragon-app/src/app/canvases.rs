@@ -162,6 +162,7 @@ impl App {
                     ink,
                     text,
                 } => self.apply_text(item, at, size, kind, ink, text),
+                CanvasEvent::SetTextSize { size, frames } => self.apply_text_size(size, &frames),
                 CanvasEvent::AddDrawing { kind, at, size } => self.apply_drawing(at, size, kind),
                 CanvasEvent::Erase { item } => self.erase_drawing(item),
                 CanvasEvent::Action(action) => self.apply_selection_action(action),

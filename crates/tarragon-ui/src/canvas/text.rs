@@ -15,6 +15,12 @@ use tarragon_canvas::TextSize;
 use super::{CanvasEvent, CanvasView};
 use crate::tokens;
 
+pub(in crate::canvas) mod fit;
+mod paint;
+mod tools;
+
+pub(super) use paint::paint_text;
+
 /// The active board tool.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
@@ -97,12 +103,9 @@ pub(super) struct TextEditor {
     ink: Color32,
     /// The text while it is typed.
     buffer: String,
+    /// The frame an edit keeps: a note's size, or a wrapped label's width.
+    size: Option<Vec2>,
 }
-
-mod paint;
-mod tools;
-
-pub(super) use paint::paint_text;
 
 impl CanvasView {
     /// The active tool, for a test.
@@ -196,34 +199,45 @@ impl CanvasView {
             .rev()
             .find(|row| row.rect.contains(Pos2::new(point[0], point[1])))
         {
-            self.open_editor(
-                Some(row.item),
+            let (item, at, kind, ink) = (
+                row.item,
                 [row.rect.min.x, row.rect.min.y],
                 row.kind,
                 row.ink,
             );
+            self.open_editor(ui.ctx(), Some(item), at, kind, ink);
             return;
         }
         let kind = match self.tool {
             Tool::Sticky => TextKind::Sticky,
             _ => TextKind::Text(self.text_preset),
         };
-        self.open_editor(None, point, kind, self.ink);
+        self.open_editor(ui.ctx(), None, point, kind, self.ink);
         ui.ctx().request_repaint();
     }
 
-    /// Open the editor on `item`, or on a new item at `at`.
-    fn open_editor(&mut self, item: Option<usize>, at: [f32; 2], kind: TextKind, ink: Color32) {
-        let buffer = item
-            .and_then(|item| self.texts.iter().find(|row| row.item == item))
-            .map(|row| row.text.clone())
-            .unwrap_or_default();
+    /// Open the editor on `item`, or on a new item at `at`. An existing note
+    /// keeps its size, and a wrapped label its width.
+    pub(super) fn open_editor(
+        &mut self,
+        ctx: &Context,
+        item: Option<usize>,
+        at: [f32; 2],
+        kind: TextKind,
+        ink: Color32,
+    ) {
+        let row = item.and_then(|item| self.texts.iter().find(|row| row.item == item));
+        let buffer = row.map(|row| row.text.clone()).unwrap_or_default();
+        let size = row
+            .filter(|row| row.kind == TextKind::Sticky || fit::is_wrapped(ctx, row))
+            .map(|row| row.rect.size());
         self.editor = Some(TextEditor {
             item,
             at,
             kind,
             ink,
             buffer,
+            size,
         });
         self.gesture = None;
         self.preview.clear();
@@ -297,9 +311,10 @@ impl CanvasView {
         let kind = editor.kind;
         let ink = editor.ink;
         let multi = kind == TextKind::Sticky;
-        let width = match kind {
-            TextKind::Sticky => Self::sticky_scene_size().x,
-            TextKind::Text(_) => EDITOR_WIDTH,
+        let width = match (kind, editor.size) {
+            (_, Some(size)) => size.x,
+            (TextKind::Sticky, None) => Self::sticky_scene_size().x,
+            (TextKind::Text(_), None) => EDITOR_WIDTH,
         };
         // The frame's margin and border sit around the field, so the field's
         // text starts where the item's text does.
@@ -402,11 +417,19 @@ impl CanvasView {
         }
         let (kind, size) = match editor.kind {
             TextKind::Text(preset) => {
-                let size = measured_text(ctx, &text, scene_font(editor.kind));
+                let points = scene_font(editor.kind);
+                let size = match editor.size {
+                    // A wrapped label keeps its width and grows downwards.
+                    Some(frame) => vec2(
+                        frame.x,
+                        fit::measured_text(ctx, &text, points, fit::label_wrap(frame.x)).y,
+                    ),
+                    None => fit::measured_text(ctx, &text, points, f32::INFINITY),
+                };
                 (TextKind::Text(preset), size)
             }
             TextKind::Sticky => {
-                let size = Self::sticky_scene_size();
+                let size = editor.size.unwrap_or_else(Self::sticky_scene_size);
                 (TextKind::Sticky, size)
             }
         };
@@ -443,19 +466,6 @@ pub fn scene_font(kind: TextKind) -> f32 {
         TextKind::Text(TextSize::Xl) => 56.0,
         TextKind::Sticky => STICKY_POINTS,
     }
-}
-
-/// The size a label takes, measured in scene units.
-fn measured_text(ctx: &Context, text: &str, points: f32) -> Vec2 {
-    let galley = ctx.fonts_mut(|fonts| {
-        fonts.layout(
-            text.to_owned(),
-            FontId::proportional(points),
-            tokens::TEXT_PRIMARY,
-            f32::INFINITY,
-        )
-    });
-    galley.size().max(vec2(1.0, points * 1.3))
 }
 
 /// Whether the user pressed `key` this frame without modifiers.

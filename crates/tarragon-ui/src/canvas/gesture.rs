@@ -68,6 +68,14 @@ impl Gesture {
         }
     }
 
+    /// The corner a resize drags, or none for a move or a rotation.
+    pub(super) fn handle(&self) -> Option<Handle> {
+        match self.kind {
+            Kind::Resize(handle) => Some(handle),
+            Kind::Move | Kind::Rotate => None,
+        }
+    }
+
     /// The transforms the gesture yields at `point`, in scene points. With
     /// `snap`, a rotation rounds to 15 degrees and a resize keeps the aspect.
     pub(super) fn transforms(&self, point: [f32; 2], snap: bool) -> Vec<ItemTransform> {

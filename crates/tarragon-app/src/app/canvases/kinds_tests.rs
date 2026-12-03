@@ -101,3 +101,88 @@ fn a_duplicated_arrow_lands_beside_the_original() {
     assert_eq!(arrow_ends(&rig, 2), ([30.0, 40.0], [130.0, 80.0]));
     assert_eq!(arrow_ends(&rig, 0), ([10.0, 20.0], [110.0, 60.0]));
 }
+
+#[test]
+fn a_size_preset_sets_the_label_and_its_frame_in_one_step() {
+    let mut rig = rig_with_arrow_and_text();
+    let frames = vec![
+        ItemTransform {
+            item: 1,
+            pos: [200.0, 0.0],
+            size: [160.0, 70.0],
+            rotation: 0.0,
+        },
+        // The arrow is not a label; its frame is ignored.
+        ItemTransform {
+            item: 0,
+            pos: [0.0, 0.0],
+            size: [5.0, 5.0],
+            rotation: 0.0,
+        },
+    ];
+
+    rig.app.apply_text_size(TextSize::Xl, &frames);
+
+    let label = &items(&rig)[1];
+    assert!(matches!(
+        label.kind,
+        ItemKind::Text {
+            size: TextSize::Xl,
+            ..
+        }
+    ));
+    assert_eq!(label.transform.size, [160.0, 70.0]);
+    assert_eq!(arrow_ends(&rig, 0), ([10.0, 20.0], [110.0, 60.0]));
+    rig.app.undo_canvas();
+    assert!(matches!(
+        items(&rig)[1].kind,
+        ItemKind::Text {
+            size: TextSize::M,
+            ..
+        }
+    ));
+    assert_eq!(items(&rig)[1].transform.size, [80.0, 30.0]);
+}
+
+#[test]
+fn a_size_preset_with_no_label_records_no_step() {
+    let mut rig = rig_with_arrow_and_text();
+    let frames = vec![ItemTransform {
+        item: 0,
+        pos: [0.0, 0.0],
+        size: [5.0, 5.0],
+        rotation: 0.0,
+    }];
+
+    rig.app.apply_text_size(TextSize::Xl, &frames);
+
+    assert_eq!(
+        rig.app.shell.canvas().save_state(),
+        tarragon_ui::canvas::SaveState::Saved
+    );
+}
+
+#[test]
+fn a_size_preset_leaves_a_locked_label_alone() {
+    let mut rig = rig_with_arrow_and_text();
+    let open = rig.app.canvas.as_mut().expect("the canvas opens");
+    open.document.edit(|canvas| canvas.items[1].locked = true);
+    let frames = vec![ItemTransform {
+        item: 1,
+        pos: [200.0, 0.0],
+        size: [160.0, 70.0],
+        rotation: 0.0,
+    }];
+
+    rig.app.apply_text_size(TextSize::Xl, &frames);
+
+    let label = &items(&rig)[1];
+    assert!(matches!(
+        label.kind,
+        ItemKind::Text {
+            size: TextSize::M,
+            ..
+        }
+    ));
+    assert_eq!(label.transform.size, [80.0, 30.0]);
+}

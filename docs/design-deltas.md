@@ -1111,6 +1111,23 @@ thumbnail has not arrived shows a square.
 Reason: without it the drag shows nothing until the image appears, and the
 place it lands is a guess.
 
+## Canvas image links
+
+Before: `design/redesign/canvas.html` draws no way to add an image from a web
+link.
+
+After: a "+ Link" button sits beside Export PNG in the Canvases top bar, and a
+right-click on an empty spot of the board opens a menu with Paste and "Add
+image link...". Both open an "Add image link" dialog with one field, prefilled
+when the clipboard holds an http or https link; "Add" stays off until the
+field holds one. The link lands at the clicked spot, or at the centre of the
+view from the button. The button also shows with no canvas open, and a link
+then starts a canvas named "Canvas", as a dropped image does. Ctrl+V with no
+link on the clipboard leaves the line "The clipboard holds no image link"
+under the canvas list.
+
+Reason: Ctrl+V alone was the only way in, and nothing on screen named it.
+
 ## Redesign deltas
 
 Before: `design/redesign/` draws the main window, the multi-selection, the
@@ -1132,6 +1149,8 @@ names a section holds its detail there.
 - The board shows an empty card while no canvas is open. See "Canvas empty
   board".
 - A strip drag shows a ghost of the image. See "Canvas strip drag".
+- A "+ Link" button and a board menu add image links. See "Canvas image
+  links".
 - Weights of 600 use Roboto Medium; egui cannot select a weight, and the
   bundled faces are Regular, Medium, and Bold. See "Dock chrome".
 - The text field focus ring is the light coral `#f0997b`, not `#e06540`.

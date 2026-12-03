@@ -31,13 +31,6 @@ const WORDMARK_SPACING_EM: f32 = -0.01;
 const LOGO_GAP: f32 = 10.0;
 /// The gap between two menu buttons, in points, as the design shows it.
 pub(super) const MENU_GAP: f32 = 2.0;
-/// The room the Canvases export button needs, in points.
-const EXPORT_BUTTON_WIDTH: f32 = 96.0;
-/// The padding of the export button, in points: the page's 12-point side
-/// padding, and the vertical padding that centres the label in its height.
-const EXPORT_BUTTON_PAD: Vec2 = Vec2::new(12.0, 7.0);
-/// The height of the export button, in points, as the design page draws it.
-const EXPORT_BUTTON_HEIGHT: f32 = 32.0;
 /// The side and vertical padding of a menu button, in points.
 pub(super) const MENU_PAD: Vec2 = Vec2::new(10.0, 6.0);
 /// The logo square, in points.
@@ -97,7 +90,7 @@ impl Shell {
     fn search_row(&mut self, ui: &mut Ui) {
         let buttons = 2.0 * widgets::ICON_BUTTON_SIZE + tokens::SPACING_XS;
         let export = if self.workspace == Workspace::Canvases {
-            EXPORT_BUTTON_WIDTH + tokens::SPACING_XS
+            canvas_buttons::WIDTH + 2.0 * tokens::SPACING_XS
         } else {
             0.0
         };
@@ -124,7 +117,14 @@ impl Shell {
             // Export needs an open canvas.
             if self.workspace == Workspace::Canvases && self.canvas.save_state() != SaveState::None
             {
-                export_menu(ui, &mut self.menu_events);
+                canvas_buttons::export_menu(ui, &mut self.menu_events);
+                ui.add_space(tokens::SPACING_XS);
+            }
+            // A link with no canvas open starts one, so the button stays.
+            if self.workspace == Workspace::Canvases {
+                if canvas_buttons::link_button(ui) {
+                    self.canvas.ask_link(None);
+                }
                 ui.add_space(tokens::SPACING_XS);
             }
             if widgets::icon_button(ui, Icon::Settings, false).clicked() {
@@ -314,37 +314,6 @@ fn style_menu_button(
     }
 }
 
-/// The Canvases "Export PNG" button and its three scale choices.
-///
-/// The button takes the raised fill, the 32-point height, and the side padding
-/// the design page draws, and the same open look and meeting rows as the
-/// menus.
-fn export_menu(ui: &mut Ui, events: &mut Vec<MenuEvent>) {
-    ui.scope(|ui| {
-        style_menu_button(
-            ui,
-            (tokens::SURFACE_HOVER, tokens::TEXT_PRIMARY),
-            (tokens::SURFACE_HIGHLIGHT, tokens::TEXT_PRIMARY),
-            Some(tokens::RADIUS_L),
-        );
-        ui.spacing_mut().button_padding = EXPORT_BUTTON_PAD;
-        ui.spacing_mut().interact_size.y = EXPORT_BUTTON_HEIGHT;
-        ui.menu_button(RichText::new("Export PNG").size(tokens::SIZE_BODY), |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for (label, scale) in [
-                ("1×", CanvasExportScale::One),
-                ("2×", CanvasExportScale::Two),
-                ("4×", CanvasExportScale::Four),
-            ] {
-                if ui.button(label).clicked() {
-                    events.push(MenuEvent::ExportCanvas(scale));
-                    ui.close();
-                }
-            }
-        });
-    });
-}
-
 /// A one-line hint chip in the search field, around the laid-out `galley`.
 fn hint_chip(ui: &mut Ui, galley: Arc<Galley>) {
     let (rect, _) = ui.allocate_exact_size(chip_size(&galley), Sense::hover());
@@ -371,6 +340,7 @@ fn chip_size(galley: &Galley) -> Vec2 {
     galley.size() + 2.0 * CHIP_PAD
 }
 
+mod canvas_buttons;
 #[cfg(test)]
 mod tests;
 

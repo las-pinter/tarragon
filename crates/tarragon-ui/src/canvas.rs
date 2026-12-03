@@ -26,6 +26,7 @@ pub(super) mod empty;
 pub(super) mod geometry;
 pub(super) mod gesture;
 mod ghost;
+pub(super) mod link;
 pub(super) mod list;
 pub(super) mod manage;
 pub(super) mod overlays;
@@ -123,8 +124,24 @@ pub enum CanvasEvent {
     Relink(usize),
     /// The user asked to download the failed URL image at this index again.
     Retry(usize),
-    /// The user pressed Ctrl+V on the board; the app reads the clipboard.
-    PasteLink,
+    /// The user pasted on the board; the app reads the clipboard for a link.
+    PasteLink {
+        /// The scene point the link goes to, or none for the visible centre.
+        at: Option<[f32; 2]>,
+    },
+    /// The user asked to add an image link; the app opens the link dialog,
+    /// prefilled from the clipboard.
+    AskLink {
+        /// The scene point the link goes to, or none for the visible centre.
+        at: Option<[f32; 2]>,
+    },
+    /// The user confirmed a link in the link dialog.
+    AddLink {
+        /// The http(s) link.
+        url: String,
+        /// The scene point the link goes to, or none for the visible centre.
+        at: Option<[f32; 2]>,
+    },
     /// Images were dropped on the board at a scene point.
     DropImages {
         /// The dropped source files.
@@ -350,7 +367,7 @@ pub struct CanvasView {
     text_preset: tarragon_canvas::TextSize,
     /// The ink a new text item takes.
     ink: egui::Color32,
-    /// The open Rename or Delete dialog of the canvas list.
+    /// The open canvas dialog: Rename, Delete, or the link dialog.
     dialog: Option<manage::CanvasDialog>,
     /// The share of the sidebar height the canvas list takes.
     list_share: f32,

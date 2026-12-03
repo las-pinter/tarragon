@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use egui::{Context, Event, Id, Modifiers, PointerButton, Pos2};
 
+use super::canvas_buttons::{EXPORT_BUTTON_HEIGHT, LINK_TEXT};
 use super::*;
 use crate::canvas::SaveState;
 use crate::gallery::SEARCH_DEBOUNCE;
@@ -553,4 +554,57 @@ fn the_canvases_bar_hides_export_while_no_canvas_is_open() {
         "Export shows with nothing to export"
     );
     output.drop_without_applying_deltas();
+}
+
+#[test]
+fn the_canvases_bar_shows_the_link_button_even_with_no_canvas() {
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    shell.set_workspace(Workspace::Canvases);
+    draw(&ctx, &mut shell);
+
+    let output = ctx.run_ui(input(), |ui| shell.show(ui));
+
+    assert!(
+        painted_text(&output).contains(&LINK_TEXT.to_owned()),
+        "the Canvases bar has no link button"
+    );
+    output.drop_without_applying_deltas();
+}
+
+#[test]
+fn the_gallery_bar_has_no_link_button() {
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    draw(&ctx, &mut shell);
+
+    let output = ctx.run_ui(input(), |ui| shell.show(ui));
+
+    assert!(
+        !painted_text(&output).contains(&LINK_TEXT.to_owned()),
+        "the Gallery bar shows a link button"
+    );
+    output.drop_without_applying_deltas();
+}
+
+#[test]
+fn the_link_button_asks_for_a_link_at_the_visible_centre() {
+    let ctx = Context::default();
+    apply_theme(&ctx);
+    let mut shell = Shell::new();
+    shell.set_workspace(Workspace::Canvases);
+    shell.canvas_mut().set_save_state(SaveState::Saved);
+    draw(&ctx, &mut shell);
+    let first = ctx.run_ui(input(), |ui| shell.show(ui));
+    let button = text_rect(&first, LINK_TEXT).center();
+    first.drop_without_applying_deltas();
+
+    frame(&ctx, &mut shell, click(button));
+
+    assert_eq!(
+        shell.take_canvas_events(),
+        vec![crate::canvas::CanvasEvent::AskLink { at: None }]
+    );
 }

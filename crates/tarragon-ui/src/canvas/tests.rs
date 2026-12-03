@@ -350,7 +350,9 @@ fn ctrl_v_on_the_board_asks_the_app_to_paste() {
     let mut events = vec![Event::PointerMoved(centre)];
     events.extend(paste());
     draw(&ctx, &mut view, events);
-    assert_eq!(view.take_events(), [CanvasEvent::PasteLink]);
+    let at = view.point_to_scene(centre);
+    assert!(at.is_some(), "the board centre maps into the scene");
+    assert_eq!(view.take_events(), [CanvasEvent::PasteLink { at }]);
 
     // The pointer beside the board does not paste onto it.
     let mut events = vec![Event::PointerMoved(Pos2::new(10.0, 10.0))];
@@ -992,6 +994,7 @@ mod crop;
 mod draw;
 mod empty;
 mod ghost;
+mod link;
 mod list;
 mod selection;
 mod sidebar;

@@ -1,33 +1,31 @@
-//! URL image wiring: the paste, the downloads, and the placeholder retry.
+//! URL image wiring: the paste, the link dialog, the downloads, and the
+//! placeholder retry.
 //! The fitting helpers live in [`fit`].
 
 use std::time::Duration;
 
 use eframe::egui::Context;
-use tarragon_canvas::{ImageSource, Item, ItemKind, Transform};
+use tarragon_canvas::{ImageSource, Item, ItemKind, Transform, image_url};
 use tarragon_ui::shell::Workspace;
 
 use super::App;
 use crate::clipboard;
-use crate::links::{LinkState, image_url, redacted};
+use crate::links::{LinkState, redacted};
 
 mod fit;
 
 /// The box a pasted link starts with, in scene points.
 pub(super) const PLACEHOLDER_SIZE: [f32; 2] = [240.0, 180.0];
+/// The notice a paste leaves when the clipboard holds no link.
+pub(super) const NO_LINK_NOTICE: &str = "The clipboard holds no image link";
 /// How often a running download is checked for its result.
 const LINK_POLL: Duration = Duration::from_millis(200);
 
 impl App {
-    /// Read the clipboard for a pasted link and put it on the board.
-    pub(super) fn paste_link(&mut self, ctx: &Context) {
+    /// Read the clipboard for a pasted link and put it at `at`.
+    pub(super) fn paste_link(&mut self, ctx: &Context, at: Option<[f32; 2]>) {
         match clipboard::read_text() {
-            Ok(Some(text)) => {
-                if let Some(url) = image_url(&text) {
-                    self.paste_link_text(ctx, url);
-                }
-            }
-            Ok(None) => {}
+            Ok(text) => self.paste_clipboard_text(ctx, text.as_deref(), at),
             Err(error) => {
                 tracing::warn!("cannot read the clipboard for a link: {error}");
                 self.shell
@@ -38,19 +36,59 @@ impl App {
         }
     }
 
-    /// Put the link `url` on the board at the pointer, else the board centre,
-    /// and start its download. The item is one undo step.
-    pub(super) fn paste_link_text(&mut self, ctx: &Context, url: &str) {
+    /// Put the link in the clipboard `text` at `at`. Text that holds no link
+    /// leaves a notice, so the paste does not fail silently.
+    pub(super) fn paste_clipboard_text(
+        &mut self,
+        ctx: &Context,
+        text: Option<&str>,
+        at: Option<[f32; 2]>,
+    ) {
+        if let Some(url) = text.and_then(image_url) {
+            self.add_link(ctx, url, at);
+        } else {
+            self.shell
+                .canvas_mut()
+                .set_notice(Some(NO_LINK_NOTICE.to_owned()));
+            ctx.request_repaint();
+        }
+    }
+
+    /// Open the link dialog, prefilled with the clipboard's link.
+    pub(super) fn ask_link(&mut self, ctx: &Context, at: Option<[f32; 2]>) {
+        // An unreadable clipboard only leaves the field empty.
+        let text = clipboard::read_text().unwrap_or_else(|error| {
+            tracing::warn!("cannot read the clipboard for a link: {error}");
+            None
+        });
+        self.open_link_dialog(text.as_deref(), at);
+        ctx.request_repaint();
+    }
+
+    /// Open the link dialog with the link in `clipboard`, if it holds one.
+    fn open_link_dialog(&mut self, clipboard: Option<&str>, at: Option<[f32; 2]>) {
+        self.shell
+            .canvas_mut()
+            .open_link_dialog(link_prefill(clipboard), at);
+    }
+
+    /// Put the link `url` on the board at `at`, else the visible centre, and
+    /// start its download. With no canvas open, one is created first, as a
+    /// drop does. The item is one undo step.
+    pub(super) fn add_link(&mut self, ctx: &Context, url: &str, at: Option<[f32; 2]>) {
+        let Some(url) = image_url(url) else {
+            return;
+        };
+        if self.canvas.is_none() {
+            self.create_canvas(ctx);
+        }
         if self.canvas.is_none() {
             return;
         }
-        let at = ctx
-            .input(|input| input.pointer.latest_pos())
-            .and_then(|pointer| self.shell.canvas().point_to_scene(pointer))
-            .unwrap_or_else(|| {
-                let scene = self.shell.canvas().visible_scene();
-                [scene.center().x, scene.center().y]
-            });
+        let at = at.unwrap_or_else(|| {
+            let scene = self.shell.canvas().visible_scene();
+            [scene.center().x, scene.center().y]
+        });
         let pos = [
             at[0] - PLACEHOLDER_SIZE[0] / 2.0,
             at[1] - PLACEHOLDER_SIZE[1] / 2.0,
@@ -205,6 +243,11 @@ impl App {
             self.canvas_links.retry(&url);
         }
     }
+}
+
+/// The text the link dialog opens with: the clipboard's link, else nothing.
+fn link_prefill(clipboard: Option<&str>) -> String {
+    clipboard.and_then(image_url).unwrap_or_default().to_owned()
 }
 
 #[cfg(test)]

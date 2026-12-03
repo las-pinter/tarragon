@@ -382,3 +382,29 @@ fn a_right_click_does_not_open_a_menu_while_a_dialog_is_open() {
         assert!(!menu_shows(&seen), "a menu waited under the dialog");
     }
 }
+
+#[test]
+fn each_window_ends_just_below_its_buttons() {
+    for (opener, title) in
+        KINDS
+            .into_iter()
+            .zip(["Delete", "Delete", "Delete permanently instead?"])
+    {
+        let (ctx, mut gallery) = open(&["a.png"], opener);
+        let seen = texts(&ctx, &mut gallery, Vec::new());
+        let (_, cancel) = seen
+            .iter()
+            .find(|(text, _)| text == "Cancel")
+            .expect("the Cancel button is drawn");
+        let window = ctx
+            // egui keys a window by the optional text of its title.
+            .memory(|memory| memory.area_rect(egui::Id::new(Some(title))))
+            .expect("the dialog window was drawn");
+        // Below the label: half a button, the frame margin, and nothing more.
+        let below = window.bottom() - cancel.bottom();
+        assert!(
+            below < 24.0,
+            "{title}: {below} points of empty window under Cancel"
+        );
+    }
+}

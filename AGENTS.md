@@ -9,6 +9,9 @@ Every commit made by an AI agent MUST have its message heading prefixed with
 
 Example: `ai: docs: create AGENTS.md`
 
+A pull request title made by an AI agent takes the same prefix, because a
+squash merge uses the title as the commit heading.
+
 There are no exceptions.
 
 ## Project

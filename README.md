@@ -13,7 +13,7 @@ and PSD files.
 [![Rust](https://github.com/las-pinter/tarragon/actions/workflows/rust.yml/badge.svg?branch=main)](https://github.com/las-pinter/tarragon/actions/workflows/rust.yml)
 [![Latest release](https://img.shields.io/github/v/release/las-pinter/tarragon?label=release&color=e06540)](https://github.com/las-pinter/tarragon/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Platform: Linux](https://img.shields.io/badge/platform-Linux-informational)](#install-linux)
+[![Platform: Linux, Windows, macOS](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-informational)](#install)
 
 [**Download**](https://github.com/las-pinter/tarragon/releases/latest) ·
 [Features](#features) ·
@@ -88,11 +88,17 @@ time.
   </tr>
 </table>
 
-## Install (Linux)
+## Install
 
-Download `tarragon-0.6.0-linux-x86_64-portable.zip` and its `.sha256` file
-from the [GitHub Releases](https://github.com/las-pinter/tarragon/releases)
-page. Then run:
+Linux is the supported platform. The Windows and macOS builds are previews:
+they are not fully supported and may have rough edges. Each download has a
+`.sha256` file on the
+[GitHub Releases](https://github.com/las-pinter/tarragon/releases) page.
+
+### Linux
+
+Download `tarragon-0.6.0-linux-x86_64-portable.zip` and its `.sha256` file.
+Then run:
 
 ```sh
 sha256sum -c tarragon-0.6.0-linux-x86_64-portable.zip.sha256
@@ -107,8 +113,39 @@ database in that folder, next to the program.
 Tarragon needs a few system packages at run time. See
 [Runtime packages](docs/build.md#runtime-packages) for the list.
 
-> [!NOTE]
-> Windows and macOS builds are not released yet.
+### Windows (preview)
+
+Download `tarragon-0.6.0-windows-x86_64-portable.zip` and its `.sha256` file.
+Compare the two hashes, then extract the zip and run `tarragon.exe`:
+
+```powershell
+(Get-FileHash tarragon-0.6.0-windows-x86_64-portable.zip -Algorithm SHA256).Hash.ToLower()
+Get-Content tarragon-0.6.0-windows-x86_64-portable.zip.sha256
+Expand-Archive tarragon-0.6.0-windows-x86_64-portable.zip -DestinationPath .
+.\tarragon-0.6.0-windows-x86_64-portable\tarragon.exe
+```
+
+The `data/` folder turns on portable mode, the same as on Linux. The build is
+unsigned, so Windows SmartScreen may warn; choose **More info → Run anyway**.
+It needs no Visual C++ Redistributable. The app opens without a console
+window, so command-line output such as `--version` or an error message is not
+shown in a terminal.
+
+### macOS (preview)
+
+Download `tarragon-0.6.0-macos-universal.zip` and its `.sha256` file. Check the
+checksum, then unzip the file and open `Tarragon.app`:
+
+```sh
+shasum -a 256 -c tarragon-0.6.0-macos-universal.zip.sha256
+unzip tarragon-0.6.0-macos-universal.zip
+open Tarragon.app
+```
+
+The app is unsigned and not notarized, so Gatekeeper blocks the first launch:
+right-click `Tarragon.app`, choose **Open**, then confirm. The universal build
+runs on macOS 11 or later, on Apple Silicon and Intel Macs. It keeps its data
+in `~/Library/Application Support/tarragon`.
 
 ## Quick start
 

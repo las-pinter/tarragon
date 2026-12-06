@@ -1,5 +1,10 @@
 //! Binary entry point for the tarragon image browser.
 
+// A non-test build is a GUI program on Windows, so no console window opens
+// beside the app. Tests keep the console subsystem so nextest reads their
+// output.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod app;
 mod app_names;
 #[allow(

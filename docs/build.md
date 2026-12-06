@@ -37,9 +37,9 @@ workflows exist:
 
 - `.github/workflows/rust.yml` runs the gates, the Windows and macOS builds,
   and the PSD jobs.
-- `.github/workflows/release-linux.yml` builds the Linux portable zip with
-  `cargo zigbuild`, checks it on old distros and on Arch Linux, and, on a tag
-  only, makes a draft release.
+- `.github/workflows/release-linux.yml` (displayed as Release) builds the
+  Linux, Windows, and macOS packages, checks the Linux package on old distros
+  and on Arch Linux, and, on a tag only, makes a draft release.
 
 ## Portable data folder
 
@@ -347,23 +347,40 @@ loads at run time (X11, Wayland, EGL, Vulkan) are not in this number.
 
 #### Release build
 
-`.github/workflows/release-linux.yml` builds the Linux portable zip. It runs on
-a push to `main`, on a `v*` tag, and by hand. It has four jobs:
+`.github/workflows/release-linux.yml` builds the Linux, Windows, and macOS
+packages. It runs on a push to `main`, on a `v*` tag, and by hand. It has six
+jobs:
 
 - `build` runs in an `ubuntu:26.04` container. On a `v*` tag, and on a run by
   hand unless its `check_chart` input is off, it runs `cargo xtask attribution`
   before the build and fails when `assets/attribution.svg` differs from the
   committed file. It builds, checks,
-  and packs the zip, and uploads the zip and its sha256 file as one workflow
-  artifact.
-- `smoke` starts the unpacked binary in `ubuntu:20.04` and `debian:11`.
-- `arch` (Arch Linux check) runs the unpacked binary in `archlinux:latest`. It
-  checks `--version` and `--help`. Then it installs the run-time packages with
-  `pacman`, starts the window under Xvfb on a small folder, and checks that the
-  app finds a system CJK font. The job gates the release.
-- `publish` runs only on a `v*` tag, after `build`, `smoke`, and `arch` pass. It
-  creates a draft release. A maintainer reviews the draft and publishes it by
-  hand.
+  and packs the Linux zip, and uploads the zip and its sha256 file as one
+  workflow artifact.
+- `windows` builds with the static C runtime, so the zip needs no Visual C++
+  Redistributable. The binary is a Windows GUI program, so no console window
+  opens. The zip holds `tarragon.exe`, `README.md`, `LICENSE`, and an empty
+  `data/` folder for portable mode.
+- `macos` builds `aarch64-apple-darwin` and `x86_64-apple-darwin`, joins them
+  with `lipo`, and wraps the result in `Tarragon.app`. The app is signed ad
+  hoc, because an arm64 binary does not start without a signature; it is not
+  notarized. The zip has no `data/` folder, so the app uses
+  `~/Library/Application Support/tarragon`.
+- `smoke` starts the unpacked Linux binary in `ubuntu:20.04` and `debian:11`.
+- `arch` (Arch Linux check) runs the unpacked Linux binary in
+  `archlinux:latest`. It checks `--version` and `--help`. Then it installs the
+  run-time packages with `pacman`, starts the window under Xvfb on a small
+  folder, and checks that the app finds a system CJK font. The job gates the
+  release.
+- `publish` runs only on a `v*` tag, after the other five jobs pass. It creates
+  a draft release with the three packages and their `.sha256` files. A
+  maintainer reviews the draft and publishes it by hand.
+
+The Linux package is the supported one. The Windows and macOS packages are
+previews and are not fully supported. Their asset names are
+`tarragon-<version>-linux-x86_64-portable.zip`,
+`tarragon-<version>-windows-x86_64-portable.zip`, and
+`tarragon-<version>-macos-universal.zip`.
 
 A red `arch` job stops the draft release. Nothing skips it. If `pacman` fails
 on a mirror error, run the job again. For any other failure, fix the cause (for
@@ -377,9 +394,9 @@ Before a release tag, do these steps in this order:
    uncommitted work goes stale after the commit.
 2. Run `cargo xtask attribution` last.
 3. Commit only `assets/attribution.svg`.
-4. Push, and run the Release Linux workflow by hand on `main` while that
-   commit is the newest one there. Check that the run shows that commit; its
-   build job checks the chart.
+4. Push, and run the Release workflow by hand on `main` while that commit is
+   the newest one there. Check that the run shows that commit; its build job
+   checks the chart.
 5. Tag that commit.
 
 The chart counts the tracked text files, so a later change to a tracked text
@@ -405,11 +422,13 @@ mix a `cargo-zigbuild` below 0.23 with Zig 0.17. PyPI marks the `ziglang`
 0.17.0 wheel as yanked (a partial upload). `pip` still installs it, with a
 warning.
 
-Two flags break the release build: `linker-plugin-lto` and `crt-static`.
-`cargo-zigbuild` does not support `crt-static` for glibc targets.
-`linker-plugin-lto` fails with `unsupported linker arg: -plugin-opt`. The
-`build` job fails when either one is set in a Cargo config, a `Cargo.toml`,
-or the workflow file. It also fails when `RUSTFLAGS` is set.
+Two flags break the Linux release build: `linker-plugin-lto` and
+`crt-static`. `cargo-zigbuild` does not support `crt-static` for glibc
+targets. `linker-plugin-lto` fails with `unsupported linker arg: -plugin-opt`.
+The `build` job fails when either one is set in a Cargo config, a
+`Cargo.toml`, or `xtask/Cargo.toml`. It also fails when `RUSTFLAGS` is set.
+The workflow file is not scanned: the `windows` job sets `crt-static` for its
+own build only.
 
 The `build` job checks each result and fails on a miss:
 

@@ -1,4 +1,4 @@
-name: Release Linux
+name: Release
 
 on:
   push:
@@ -66,12 +66,13 @@ jobs:
         run: cargo install cargo-zigbuild --version "$ZIGBUILD_VERSION" --locked
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
-      # The patterns use a bracket so that this file does not match itself.
+      # The workflow file itself is not scanned: the Windows job sets
+      # crt-static for its own build only. A flag in these files would reach
+      # the Linux build.
       - name: Guard the release flags
         run: |
           if grep -n -E 'linker-plugin-l[t]o|crt-stati[c]' \
-            .cargo/config.toml Cargo.toml crates/*/Cargo.toml xtask/Cargo.toml \
-            .github/workflows/release-linux.yml; then
+            .cargo/config.toml Cargo.toml crates/*/Cargo.toml xtask/Cargo.toml; then
             echo "A release-breaking flag is set." >&2
             exit 1
           fi
@@ -184,6 +185,202 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: tarragon-linux-portable
+          path: |
+            dist/${{ steps.package.outputs.zip_name }}
+            dist/${{ steps.package.outputs.zip_name }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Build (Windows x86_64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # A static C runtime keeps the zip free of the Visual C++
+      # Redistributable. The value applies to this job only; the Linux job
+      # still refuses any RUSTFLAGS.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p tarragon-app
+      # The app is a GUI program, so a console launch shows no output. A
+      # redirected stdout handle still reaches the process, and the check
+      # reads the version through a file.
+      - name: Check the version
+        id: version
+        shell: pwsh
+        run: |
+          $metadata = cargo metadata --no-deps --locked --format-version 1 | ConvertFrom-Json
+          $version = ($metadata.packages | Where-Object { $_.name -eq 'tarragon-app' }).version
+          $exe = Join-Path $PWD 'target\release\tarragon.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'version.txt'
+          $proc = Start-Process -FilePath $exe -ArgumentList '--version' -Wait `
+            -PassThru -NoNewWindow -RedirectStandardOutput $out
+          $actual = (Get-Content $out -Raw).Trim()
+          Write-Output "Binary version output: $actual"
+          if ($proc.ExitCode -ne 0 -or $actual -ne "tarragon $version") {
+            Write-Error "Expected tarragon $version, got '$actual' (exit code $($proc.ExitCode))."
+            exit 1
+          }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version"
+      - name: Package
+        id: package
+        shell: pwsh
+        env:
+          version: ${{ steps.version.outputs.version }}
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$env:version") {
+            Write-Error "The tag $env:GITHUB_REF_NAME does not match version $env:version."
+            exit 1
+          }
+          $name = "tarragon-$env:version-windows-x86_64-portable"
+          Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "dist/$name/data" | Out-Null
+          Copy-Item 'target\release\tarragon.exe' "dist/$name/tarragon.exe"
+          Copy-Item README.md, LICENSE "dist/$name/"
+          # bsdtar keeps the empty data folder; Compress-Archive drops it.
+          Push-Location dist
+          tar -a -c -f "$name.zip" "$name"
+          Pop-Location
+          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          [System.IO.File]::WriteAllText("dist/$name.zip.sha256", "$hash  $name.zip`n")
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "zip_name=$name.zip"
+      - name: Check the zip
+        shell: pwsh
+        env:
+          ZIP_NAME: ${{ steps.package.outputs.zip_name }}
+        run: |
+          $top = $env:ZIP_NAME -replace '\.zip$', ''
+          $actual = (tar -tf "dist/$env:ZIP_NAME") -replace '\\', '/'
+          $expected = @("$top/", "$top/tarragon.exe", "$top/README.md", "$top/LICENSE", "$top/data/")
+          $missing = $expected | Where-Object { $actual -notcontains $_ }
+          if ($missing) {
+            Write-Error "The zip is missing: $($missing -join ', ')"
+            $actual
+            exit 1
+          }
+          $expectedHash = (Get-Content "dist/$env:ZIP_NAME.sha256" -Raw).Trim().Split(' ')[0]
+          $actualHash = (Get-FileHash "dist/$env:ZIP_NAME" -Algorithm SHA256).Hash.ToLower()
+          if ($expectedHash -ne $actualHash) {
+            Write-Error "The checksum does not match."
+            exit 1
+          }
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: tarragon-windows-portable
+          path: |
+            dist/${{ steps.package.outputs.zip_name }}
+            dist/${{ steps.package.outputs.zip_name }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: Build (macOS universal)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal
+      - name: Add the macOS targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Build both architectures
+        run: |
+          cargo build --release --locked -p tarragon-app --target aarch64-apple-darwin
+          cargo build --release --locked -p tarragon-app --target x86_64-apple-darwin
+      - name: Join the architectures
+        run: |
+          lipo -create -output target/tarragon-universal \
+            target/aarch64-apple-darwin/release/tarragon \
+            target/x86_64-apple-darwin/release/tarragon
+          archs=$(lipo -archs target/tarragon-universal)
+          echo "Architectures: $archs"
+          for arch in arm64 x86_64; do
+            case " $archs " in
+              *" $arch "*) ;;
+              *) echo "The universal binary has no $arch slice." >&2; exit 1 ;;
+            esac
+          done
+          # lipo drops the linker's ad-hoc signature, and macOS kills an
+          # unsigned arm64 binary at launch.
+          codesign --force --sign - target/tarragon-universal
+      - name: Check the version
+        id: version
+        run: |
+          version=$(cargo metadata --no-deps --locked --format-version 1 | python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "tarragon-app"))')
+          actual=$(target/tarragon-universal --version)
+          echo "Binary version output: $actual"
+          if [ "$actual" != "tarragon $version" ]; then
+            echo "Expected: tarragon $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Package
+        id: package
+        env:
+          version: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "${GITHUB_REF_TYPE:-}" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match version $version." >&2
+            exit 1
+          fi
+          name="tarragon-$version-macos-universal"
+          app="dist/Tarragon.app"
+          rm -rf dist
+          mkdir -p "$app/Contents/MacOS"
+          cp target/tarragon-universal "$app/Contents/MacOS/tarragon"
+          chmod 755 "$app/Contents/MacOS/tarragon"
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>tarragon</string>
+            <key>CFBundleIdentifier</key><string>io.github.las-pinter.tarragon</string>
+            <key>CFBundleName</key><string>Tarragon</string>
+            <key>CFBundleDisplayName</key><string>Tarragon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          # The linker signs each slice ad hoc, and lipo drops that signature.
+          # An arm64 binary does not start without one.
+          codesign --force --sign - "$app"
+          codesign --verify --strict --verbose=2 "$app"
+          ditto -c -k --keepParent "$app" "dist/$name.zip"
+          (cd dist && shasum -a 256 "$name.zip" > "$name.zip.sha256")
+          echo "zip_name=$name.zip" >> "$GITHUB_OUTPUT"
+      - name: Check the zip
+        env:
+          ZIP_NAME: ${{ steps.package.outputs.zip_name }}
+        run: |
+          entries=$(unzip -Z1 "dist/$ZIP_NAME")
+          for entry in 'Tarragon.app/Contents/MacOS/tarragon' 'Tarragon.app/Contents/Info.plist'; do
+            if ! printf '%s\n' "$entries" | grep -qxF "$entry"; then
+              echo "The zip is missing $entry." >&2
+              printf '%s\n' "$entries" >&2
+              exit 1
+            fi
+          done
+          (cd dist && shasum -a 256 -c "$ZIP_NAME.sha256")
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: tarragon-macos-universal
           path: |
             dist/${{ steps.package.outputs.zip_name }}
             dist/${{ steps.package.outputs.zip_name }}.sha256
@@ -334,31 +531,29 @@ jobs:
   # --verify-tag stops the command from making a tag that does not exist.
   publish:
     name: Draft release
-    needs: [build, smoke, arch]
+    needs: [build, smoke, arch, windows, macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - name: Download the package
+      - name: Download the packages
         uses: actions/download-artifact@v8
         with:
-          name: tarragon-linux-portable
+          pattern: tarragon-*
+          merge-multiple: true
           path: package
-      - name: Check the checksum
-        env:
-          ZIP_NAME: ${{ needs.build.outputs.zip_name }}
-        run: (cd package && sha256sum -c "$ZIP_NAME.sha256")
+      - name: Check the checksums
+        run: (cd package && sha256sum -c ./*.sha256)
       # The job has no checkout, so gh gets the repository from GH_REPO.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          ZIP_NAME: ${{ needs.build.outputs.zip_name }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             --draft --verify-tag \
             --title "$GITHUB_REF_NAME" \
-            --notes "Portable Linux x86_64 build. It needs glibc 2.31 or newer." \
-            "package/$ZIP_NAME" "package/$ZIP_NAME.sha256"
+            --notes "Portable Linux x86_64 build that needs glibc 2.31 or newer. Windows x86_64 and macOS universal builds are previews and are not fully supported." \
+            package/*.zip package/*.sha256

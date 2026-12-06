@@ -11,6 +11,7 @@ use egui::{Frame, Margin, Panel, ScrollArea, Ui};
 use super::row::{RowAction, show_tree_row};
 use super::tree::{TreeModel, TreeRow};
 use super::{FavoriteRow, SidebarState};
+use crate::theme;
 use chrome::{
     ADD_GAP, EDGE_PAD, FAVORITES_HEAD_TOP, FOLDERS_HEAD_TOP, ROW_GAP, SIDE_PAD, add_action, head,
 };
@@ -279,14 +280,17 @@ impl Sidebar {
                 ui.spacing_mut().item_spacing.y = f32::from(ROW_GAP);
                 head(ui, "Favorites", FAVORITES_HEAD_TOP);
                 let room = (half - ui.min_rect().height()).max(0.0);
-                ScrollArea::vertical()
-                    .id_salt("favorites-scroll")
-                    .max_height(room)
-                    .min_scrolled_height(self.favorites_height.min(room))
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| self.show_favorites(ui))
-                    .content_size
-                    .y
+                theme::scroll_area(
+                    ui,
+                    ScrollArea::vertical()
+                        .id_salt("favorites-scroll")
+                        .max_height(room)
+                        .min_scrolled_height(self.favorites_height.min(room))
+                        .auto_shrink([false, true]),
+                    |ui| self.show_favorites(ui),
+                )
+                .content_size
+                .y
             });
         let height = favorites.inner;
         let panel_height = favorites.response.rect.height();
@@ -297,15 +301,18 @@ impl Sidebar {
             self.favorites_panel_height = panel_height;
             ui.ctx().request_repaint();
         }
-        ScrollArea::vertical()
-            .id_salt("tree-scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
+        theme::scroll_area(
+            ui,
+            ScrollArea::vertical()
+                .id_salt("tree-scroll")
+                .auto_shrink([false, false]),
+            |ui| {
                 ui.spacing_mut().item_spacing.y = f32::from(ROW_GAP);
                 ui.add_space(f32::from(EDGE_PAD));
                 head(ui, "Folders", FOLDERS_HEAD_TOP);
                 self.show_tree(ui);
-            });
+            },
+        );
     }
 
     /// Draw the tree rows and apply their actions.

@@ -5,7 +5,7 @@ use egui::{Key, Label, Layout, Modifiers, RichText, ScrollArea, Sense, TextEdit,
 use tarragon_core::tag_name::{NAME_TAKEN_TEXT, validate_tag_name};
 
 use super::{TagManagerEvent, TagRow, delete};
-use crate::tokens;
+use crate::{theme, tokens};
 
 /// The most rows the list shows before it scrolls.
 const MAX_VISIBLE_ROWS: f32 = 8.0;
@@ -104,10 +104,12 @@ pub(super) fn list(
         ui.label(RichText::new("No user tags yet").color(tokens::TEXT_SECONDARY));
         return;
     }
-    ScrollArea::vertical()
-        .max_height(tokens::MENU_ROW_HEIGHT * MAX_VISIBLE_ROWS)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
+    theme::scroll_area(
+        ui,
+        ScrollArea::vertical()
+            .max_height(tokens::MENU_ROW_HEIGHT * MAX_VISIBLE_ROWS)
+            .auto_shrink([false, true]),
+        |ui| {
             for row in rows {
                 if edit.as_ref().is_some_and(|e| e.id() == row.id) {
                     edit_row(ui, rows, row, edit, events);
@@ -139,7 +141,8 @@ pub(super) fn list(
                     Click::None => {}
                 }
             }
-        });
+        },
+    );
 }
 
 /// Draw one row; return which button was clicked. The buttons are laid out

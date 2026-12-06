@@ -202,6 +202,19 @@ metric layer.
 
 Reason: one value set for the stylesheet and the code keeps the two in step.
 
+## Scroll bar handle
+
+Before: the solid scroll bars painted the handle and the track with the same
+tertiary fill, so a bar read as one flat line and the handle could not be seen.
+The redesign pages draw no scroll bar.
+
+After: every app scroll area paints a raised handle over the tertiary track:
+`#3d3b44` at rest and the muted mark `#65626f` while the pointer is on the
+handle or drags it. The bar keeps its 6 pt width and its margin.
+
+Reason: a handle that cannot be seen cannot be dragged. The redesign gives no
+scroll-bar rule, so the nearest surface step and mark colour carry the handle.
+
 ## Grid tile
 
 Before: `design/mockups/theme.css` line 765 scales a hovered cell by 1.02 over

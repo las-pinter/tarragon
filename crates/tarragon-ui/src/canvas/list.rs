@@ -10,7 +10,7 @@ use super::manage::CanvasDialog;
 use super::strip::STRIP_MIN_HEIGHT;
 use super::{CanvasEvent, CanvasRow, CanvasView};
 use crate::popup::Rows;
-use crate::tokens;
+use crate::{theme, tokens};
 
 /// The width of the sidebar when it opens, in points.
 pub(super) const LIST_WIDTH: f32 = 260.0;
@@ -112,16 +112,19 @@ impl CanvasView {
             );
         } else {
             let rows = self.rows.clone();
-            ScrollArea::vertical()
-                .id_salt("tarragon-canvas-list")
-                .auto_shrink([false, false])
-                .max_height(ui.available_height() - self.notice_height(ui))
-                .show(ui, |ui| {
+            theme::scroll_area(
+                ui,
+                ScrollArea::vertical()
+                    .id_salt("tarragon-canvas-list")
+                    .auto_shrink([false, false])
+                    .max_height(ui.available_height() - self.notice_height(ui)),
+                |ui| {
                     ui.spacing_mut().item_spacing.y = LIST_ROW_GAP;
                     for (index, row) in rows.into_iter().enumerate() {
                         self.list_row(ui, row, index);
                     }
-                });
+                },
+            );
         }
         if let Some(text) = &self.notice {
             ui.add_space(tokens::SPACING_S);

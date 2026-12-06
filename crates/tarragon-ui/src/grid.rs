@@ -12,7 +12,7 @@ use std::ops::Range;
 
 use egui::{Modifiers, Rect, ScrollArea, Sense, Ui, Vec2, pos2, vec2};
 
-use crate::tokens;
+use crate::{theme, tokens};
 
 mod cell;
 pub(crate) use cell::tile_id;
@@ -292,7 +292,7 @@ impl VirtualGrid {
         // keeps the solid style from leaking to the caller's ui.
         let output = ui.scope(|ui| {
             ui.spacing_mut().scroll = scroll_style();
-            area.show_viewport(ui, |ui, viewport| {
+            theme::scroll_area_viewport(ui, area, |ui, viewport| {
                 // The inner width excludes the scrollbar, so the columns fit.
                 // The edge leaves room for the outlines on every side.
                 let metrics = self

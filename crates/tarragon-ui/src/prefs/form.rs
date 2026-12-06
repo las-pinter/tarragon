@@ -11,7 +11,7 @@ use egui::{
 use super::draft::Draft;
 use super::groups;
 use super::nav::{self, Group};
-use crate::{fonts, tokens, widgets};
+use crate::{fonts, theme, tokens, widgets};
 
 /// The height of the title row, in points.
 const TITLE_HEIGHT: f32 = 64.0;
@@ -85,10 +85,12 @@ pub(super) fn contents(
     ui.painter().rect_filled(page, radius, tokens::BG_PRIMARY);
     let mut page_ui = ui.new_child(UiBuilder::new().max_rect(page));
     let shown = *group;
-    ScrollArea::vertical()
-        .id_salt("prefs_page")
-        .auto_shrink([false, false])
-        .show(&mut page_ui, |ui| {
+    theme::scroll_area(
+        &mut page_ui,
+        ScrollArea::vertical()
+            .id_salt("prefs_page")
+            .auto_shrink([false, false]),
+        |ui| {
             let (top, across, bottom) = PAGE_PAD;
             Frame::new()
                 .inner_margin(Margin {
@@ -101,7 +103,8 @@ pub(super) fn contents(
                     ui.set_width(ui.available_width());
                     groups::show(ui, shown, draft, view, &mut action);
                 });
-        });
+        },
+    );
 
     let mut footer_ui = ui.new_child(UiBuilder::new().max_rect(footer));
     if let Some(pressed) = footer_row(&mut footer_ui, draft, view) {

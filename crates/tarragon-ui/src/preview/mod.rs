@@ -2,7 +2,7 @@
 
 use egui::{RichText, ScrollArea, Ui};
 
-use crate::tokens;
+use crate::{theme, tokens};
 
 pub(crate) mod add;
 pub mod budget;
@@ -228,9 +228,10 @@ impl Preview {
                     // short pane would give no sign. A solid bar is there while
                     // the content overflows and takes no room otherwise.
                     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-                    ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show_viewport(ui, |ui, viewport| {
+                    theme::scroll_area_viewport(
+                        ui,
+                        ScrollArea::vertical().auto_shrink([false, false]),
+                        |ui, viewport| {
                             ui.spacing_mut().item_spacing.y = BLOCK_GAP;
                             let mut box_bottom = None;
                             if let Some(failure) = &self.failure {
@@ -268,7 +269,8 @@ impl Preview {
                                     ui.ctx().request_repaint();
                                 }
                             }
-                        });
+                        },
+                    );
                 });
             }
         }

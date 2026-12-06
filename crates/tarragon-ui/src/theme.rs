@@ -11,6 +11,9 @@ use egui::{
 use crate::fonts;
 use crate::tokens;
 
+mod scroll;
+pub(crate) use scroll::{scroll_area, scroll_area_rows, scroll_area_viewport};
+
 /// The width of a solid scroll bar, in points. The redesign shows no scroll
 /// bar; the slim bar keeps it out of the way.
 const SCROLL_BAR_WIDTH: f32 = 6.0;
@@ -120,8 +123,8 @@ pub fn apply_theme(ctx: &Context) {
 /// 168 pt tiles; twice that moves about half a tile row per notch.
 pub const LINE_SCROLL_SPEED: f32 = 80.0;
 
-/// The solid scroll bars the flat look uses: a slim track with a raised
-/// handle, and no floating overlay.
+/// The solid scroll bars the flat look uses: a slim bar, and no floating
+/// overlay. The scroll-area helpers give the handle its raised fill.
 fn scroll_style() -> ScrollStyle {
     let mut scroll = ScrollStyle::solid();
     scroll.bar_width = SCROLL_BAR_WIDTH;

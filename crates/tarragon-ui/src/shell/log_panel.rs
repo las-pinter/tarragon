@@ -8,7 +8,7 @@ use egui::{
     Ui, UiBuilder,
 };
 
-use crate::theme::points;
+use crate::theme::{self, points};
 use crate::tokens;
 
 /// Line height as a multiple of the log font size, as in `theme.css`.
@@ -131,10 +131,14 @@ pub(super) fn show(ui: &mut Ui, view: &LogView<'_>) -> LogPanelEvents {
 fn lines(ui: &mut Ui, source: &dyn LogSource) {
     let row_height = tokens::SIZE_LOG * LINE_HEIGHT_FACTOR;
     ui.spacing_mut().item_spacing.y = 0.0;
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .stick_to_bottom(true)
-        .show_rows(ui, row_height, source.len(), |ui, range| {
+    theme::scroll_area_rows(
+        ui,
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .stick_to_bottom(true),
+        row_height,
+        source.len(),
+        |ui, range| {
             for index in range {
                 let line = source.line(index);
                 let (rect, _) = ui.allocate_exact_size(
@@ -154,7 +158,8 @@ fn lines(ui: &mut Ui, source: &dyn LogSource) {
                     },
                 );
             }
-        });
+        },
+    );
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use tarragon_core::tag_name::{TagNameError, validate_tag_name};
 use self::menu_layout::{MENU_ROWS, SEPARATOR, menu_height};
 use super::PreviewEvent;
 use crate::popup::{menu_frame, menu_placement, row_frame, text_width};
-use crate::theme::points;
+use crate::theme::{self, points};
 use crate::tokens;
 
 mod menu_layout;
@@ -132,17 +132,20 @@ pub fn show_menu(
                         .max(2.0 * tokens::MENU_ROW_PAD_X);
                     // Only the tags scroll, so "Create new..." stays reachable
                     // however many tags there are.
-                    ScrollArea::vertical()
-                        .max_height(MENU_ROWS * tokens::MENU_ROW_HEIGHT)
-                        .auto_shrink([true, true])
-                        .show(ui, |ui| {
+                    theme::scroll_area(
+                        ui,
+                        ScrollArea::vertical()
+                            .max_height(MENU_ROWS * tokens::MENU_ROW_HEIGHT)
+                            .auto_shrink([true, true]),
+                        |ui| {
                             for name in choices {
                                 if menu_row(ui, name, width).clicked() {
                                     events.push(PreviewEvent::TagApplied((*name).to_owned()));
                                     next = Some(AddState::Closed);
                                 }
                             }
-                        });
+                        },
+                    );
                     if !choices.is_empty() {
                         ui.add(egui::Separator::default().spacing(SEPARATOR));
                     }

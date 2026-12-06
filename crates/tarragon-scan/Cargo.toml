@@ -13,7 +13,7 @@ tarragon-core.workspace = true
 
 [dev-dependencies]
 image = { workspace = true, features = ["jpeg", "png"] }
-tarragon-db = { path = "../tarragon-db", version = "0.6.0" }
+tarragon-db = { path = "../tarragon-db", version = "0.7.0" }
 
 [[example]]
 name = "corpus_gen"

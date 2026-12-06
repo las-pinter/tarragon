@@ -6,7 +6,7 @@ use self::layout::{FOOTER_HEIGHT, FOOTER_SEPARATOR, MENU_ROWS, menu_height};
 use crate::popup::{
     LEAD_GAP, TICK_WIDTH, menu_frame, menu_placement, paint_tick, row_frame, text_width, tick_box,
 };
-use crate::tokens;
+use crate::{theme, tokens};
 
 mod layout;
 
@@ -56,10 +56,12 @@ pub fn show_check_menu(
                     let width = widest + 2.0 * tokens::MENU_ROW_PAD_X + TICK_WIDTH + LEAD_GAP;
                     // Only the rows scroll, so the footer stays reachable
                     // however many rows there are.
-                    let hit = ScrollArea::vertical()
-                        .max_height(MENU_ROWS * tokens::MENU_ROW_HEIGHT)
-                        .auto_shrink([true, true])
-                        .show(ui, |ui| {
+                    let hit = theme::scroll_area(
+                        ui,
+                        ScrollArea::vertical()
+                            .max_height(MENU_ROWS * tokens::MENU_ROW_HEIGHT)
+                            .auto_shrink([true, true]),
+                        |ui| {
                             if rows.is_empty() {
                                 let size = vec2(width, tokens::MENU_ROW_HEIGHT);
                                 let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -75,8 +77,9 @@ pub fn show_check_menu(
                                     paint_label(ui, rect, text, color);
                                     hit.or(response.clicked().then_some(i))
                                 })
-                        })
-                        .inner;
+                        },
+                    )
+                    .inner;
                     let Some(text) = footer else {
                         return hit.map(MenuResult::Toggled);
                     };

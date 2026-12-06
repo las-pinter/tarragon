@@ -7,7 +7,7 @@ use egui::{
 
 use super::ghost::StripDrag;
 use super::{CanvasEvent, CanvasView, StripItem};
-use crate::tokens;
+use crate::{theme, tokens};
 
 /// The gap between two strip cells, in points.
 const STRIP_GAP: f32 = 6.0;
@@ -52,10 +52,13 @@ impl CanvasView {
         // The items are moved out for the draw and put back, so a long strip
         // costs no clone a frame.
         let items = std::mem::take(&mut self.strip);
-        ScrollArea::vertical()
-            .id_salt("tarragon-canvas-strip")
-            .auto_shrink([false, false])
-            .show(ui, |ui| self.strip_grid(ui, &items));
+        theme::scroll_area(
+            ui,
+            ScrollArea::vertical()
+                .id_salt("tarragon-canvas-strip")
+                .auto_shrink([false, false]),
+            |ui| self.strip_grid(ui, &items),
+        );
         self.strip = items;
     }
 

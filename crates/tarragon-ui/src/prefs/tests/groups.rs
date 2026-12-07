@@ -25,7 +25,7 @@ fn each_group_shows_its_rows_so_every_setting_is_reachable() {
             &[
                 "Max PSD workers",
                 "Max multi-preview",
-                "Large canvas threshold (MP)",
+                "Full-resolution edge cap (px)",
                 "Tile grid size",
             ],
         ),

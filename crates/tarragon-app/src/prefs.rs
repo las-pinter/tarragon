@@ -4,9 +4,10 @@
 //! - `debug`, `max_multi_preview`, and `color_tag_enabled` apply at once.
 //! - The other three color settings apply at the next folder open.
 //! - `clear_full_res` is read at exit.
+//! - `large_canvas_edge_cap_px` applies at once to new renders and cache writes.
 //! - `cache_cap_gb` and `cache_dir` apply at the next start.
-//! - `cache_format`, `tile_grid`, `max_psd_workers`, and `large_canvas_mp` are
-//!   saved, but no code reads them yet.
+//! - `cache_format`, `tile_grid`, and `max_psd_workers` are saved, but no code
+//!   reads them yet.
 
 use tarragon_db::Database;
 use tarragon_db::settings::{SettingKey, SettingValue, Settings};
@@ -19,7 +20,7 @@ pub fn load(db: &Database) -> PrefsValues {
     PrefsValues {
         max_psd_workers: read(&settings, SettingKey::MaxPsdWorkers, uint),
         max_multi_preview: read(&settings, SettingKey::MaxMultiPreview, uint),
-        large_canvas_mp: read(&settings, SettingKey::LargeCanvasThresholdMp, float),
+        large_canvas_edge_cap_px: read(&settings, SettingKey::LargeCanvasEdgeCapPx, uint),
         tile_grid: read(&settings, SettingKey::TileGridSize, text),
         color_tag_enabled: read(&settings, SettingKey::ColorTagEnabled, flag),
         palette_size: read(&settings, SettingKey::ColorTagPaletteSize, uint),
@@ -52,8 +53,8 @@ pub fn pairs(values: &PrefsValues) -> Vec<(SettingKey, SettingValue)> {
             SettingValue::Int(i64::from(values.max_multi_preview)),
         ),
         (
-            SettingKey::LargeCanvasThresholdMp,
-            SettingValue::Float(decimal(values.large_canvas_mp)),
+            SettingKey::LargeCanvasEdgeCapPx,
+            SettingValue::Int(i64::from(values.large_canvas_edge_cap_px)),
         ),
         (
             SettingKey::TileGridSize,

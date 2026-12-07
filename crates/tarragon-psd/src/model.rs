@@ -221,7 +221,7 @@ impl PsdFile {
         viewport: Viewport,
         options: &ParseOptions,
     ) -> Result<ImageRegion, PsdError> {
-        self.check_region(viewport)?;
+        self.check_region(viewport, options.edge_cap)?;
         let bytes_per_sample = sample_bytes(self.header.color_mode, self.header.depth)?;
         options.check()?;
         self.decode_channels(
@@ -237,9 +237,9 @@ impl PsdFile {
     /// Decode the merged image over `viewport`, keeping every `step`th pixel.
     ///
     /// The output is `ceil(width / step)` by `ceil(height / step)` and its
-    /// viewport is `0..width`, `0..height` of that size. The 8192 px cap
-    /// applies to the output, not to the source, so a canvas wider than the cap
-    /// reads through a step. The decoder keeps the output plus one source row
+    /// viewport is `0..width`, `0..height` of that size. The edge cap applies
+    /// to the output, not to the source, so a canvas wider than the cap reads
+    /// through a step. The decoder keeps the output plus one source row
     /// and never decodes a skipped row. A step of zero is treated as one.
     ///
     /// # Errors
@@ -261,7 +261,7 @@ impl PsdFile {
         );
         // The cap guard runs on the output, then the source rectangle is
         // checked against the canvas.
-        Self::check_cap(out.width().max(out.height()))?;
+        Self::check_cap(out.width().max(out.height()), options.edge_cap)?;
         self.check_bounds(viewport)?;
         let bytes_per_sample = sample_bytes(self.header.color_mode, self.header.depth)?;
         options.check()?;
@@ -295,7 +295,7 @@ impl PsdFile {
             index,
             count: self.layers.len(),
         })?;
-        self.check_region(viewport)?;
+        self.check_region(viewport, options.edge_cap)?;
         let bytes_per_sample = sample_bytes(self.header.color_mode, self.header.depth)?;
         options.check()?;
         let masks = layer.mask_channels();
@@ -364,19 +364,20 @@ impl PsdFile {
         self.read_layer_region_from(&Source::memory(data), index, viewport, options)
     }
 
-    /// Validate a viewport against the canvas and the full-tier cap.
-    pub(crate) fn check_region(&self, viewport: Viewport) -> Result<(), PsdError> {
+    /// Validate a viewport against the canvas and `edge_cap`.
+    pub(crate) fn check_region(&self, viewport: Viewport, edge_cap: u32) -> Result<(), PsdError> {
         // The cap guard runs first so a huge request never reaches an alloc.
-        Self::check_cap(viewport.width().max(viewport.height()))?;
+        Self::check_cap(viewport.width().max(viewport.height()), edge_cap)?;
         self.check_bounds(viewport)
     }
 
-    /// Refuse an output edge over the full-tier cap.
-    fn check_cap(edge: u32) -> Result<(), PsdError> {
-        if edge > crate::limits::FULL_TIER_MAX_EDGE {
+    /// Refuse an output edge over `edge_cap`. A cap of zero is treated as one.
+    fn check_cap(edge: u32, edge_cap: u32) -> Result<(), PsdError> {
+        let edge_cap = edge_cap.max(1);
+        if edge > edge_cap {
             return Err(PsdError::CapExceeded {
                 edge,
-                cap: crate::limits::FULL_TIER_MAX_EDGE,
+                cap: edge_cap,
             });
         }
         Ok(())

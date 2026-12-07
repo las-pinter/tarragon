@@ -38,28 +38,46 @@ pub fn thumb_image(source: &DynamicImage) -> DynamicImage {
     image_for_tier(source, Tier::Thumb320)
 }
 
-/// Return `source` scaled for `tier`. The full tier is capped at the same
-/// edge the cache writes, so a fresh render and a cache hit agree.
+/// Return `source` scaled for `tier`, with the default full-tier cap.
 #[must_use]
 pub fn image_for_tier(source: &DynamicImage, tier: Tier) -> DynamicImage {
+    image_for_tier_with_cap(source, tier, crate::store::FULL_EDGE_CAP)
+}
+
+/// Return `source` scaled for `tier`. The full tier is capped at the same
+/// `full_edge_cap` the cache writes, so a fresh render and a cache hit agree.
+/// A cap of zero is treated as one.
+#[must_use]
+pub fn image_for_tier_with_cap(
+    source: &DynamicImage,
+    tier: Tier,
+    full_edge_cap: u32,
+) -> DynamicImage {
+    let full_edge_cap = full_edge_cap.max(1);
     match tier.max_edge() {
         Some(edge) => fit_to_edge(source, edge).into_owned(),
-        None => fit_to_edge(source, crate::store::FULL_EDGE_CAP).into_owned(),
+        None => fit_to_edge(source, full_edge_cap).into_owned(),
     }
 }
 
-/// Return `source` for the full tier, capped at the edge the cache writes.
+/// Return `source` for the full tier, capped at the default edge.
+#[must_use]
+pub fn full_image(source: DynamicImage) -> DynamicImage {
+    full_image_with_cap(source, crate::store::FULL_EDGE_CAP)
+}
+
+/// Return `source` for the full tier, capped at `full_edge_cap`. A cap of
+/// zero is treated as one.
 ///
 /// It moves `source` when it is already within the cap, so a render that is
 /// under it pays no copy.
 #[must_use]
-pub fn full_image(source: DynamicImage) -> DynamicImage {
-    if source.width() <= crate::store::FULL_EDGE_CAP
-        && source.height() <= crate::store::FULL_EDGE_CAP
-    {
+pub fn full_image_with_cap(source: DynamicImage, full_edge_cap: u32) -> DynamicImage {
+    let full_edge_cap = full_edge_cap.max(1);
+    if source.width() <= full_edge_cap && source.height() <= full_edge_cap {
         source
     } else {
-        fit_to_edge(&source, crate::store::FULL_EDGE_CAP).into_owned()
+        fit_to_edge(&source, full_edge_cap).into_owned()
     }
 }
 
@@ -181,7 +199,8 @@ mod tests {
 
     use super::{
         JPEG_QUALITY, TierFormat, encode_jpeg, encode_png, fit_to_edge, full_image,
-        has_visible_alpha, image_for_tier, thumb_image,
+        full_image_with_cap, has_visible_alpha, image_for_tier, image_for_tier_with_cap,
+        thumb_image,
     };
 
     type Rgba16Image = ImageBuffer<Rgba<u16>, Vec<u16>>;
@@ -404,5 +423,29 @@ mod tests {
 
         let small = synthetic_rgba(40, 30);
         assert_eq!(full_image(small.clone()), small);
+    }
+
+    #[test]
+    fn a_lowered_cap_scales_the_full_tier() {
+        use tarragon_core::tier::Tier;
+
+        let large = synthetic_rgba(4000, 2000);
+        let full = image_for_tier_with_cap(&large, Tier::Full, 2048);
+        assert_eq!((full.width(), full.height()), (2048, 1024));
+        assert_eq!(full_image_with_cap(large, 2048).width(), 2048);
+    }
+
+    #[test]
+    fn a_zero_cap_scales_to_one_pixel() {
+        use tarragon_core::tier::Tier;
+
+        let source = synthetic_rgba(40, 30);
+        assert_eq!(full_image_with_cap(source.clone(), 0).width(), 1);
+        assert_eq!(image_for_tier_with_cap(&source, Tier::Full, 0).width(), 1);
+        // The smaller tiers keep their own edges.
+        assert_eq!(
+            image_for_tier_with_cap(&source, Tier::Thumb320, 0).width(),
+            40
+        );
     }
 }

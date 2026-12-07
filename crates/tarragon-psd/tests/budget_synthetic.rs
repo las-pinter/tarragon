@@ -32,7 +32,10 @@ fn a_layer_with_effects_and_no_group_is_padded() {
     let plain = one_layer(2100, false);
     let shadowed = one_layer(2100, true);
     assert!(shadowed.max_tile_pixels().unwrap() < plain.max_tile_pixels().unwrap());
-    assert!(shadowed.suggested_tile_edge().unwrap() < plain.suggested_tile_edge().unwrap());
+    assert!(
+        shadowed.suggested_tile_edge(FULL_TIER_MAX_EDGE).unwrap()
+            < plain.suggested_tile_edge(FULL_TIER_MAX_EDGE).unwrap()
+    );
     // The plain canvas fits as one tile. The same canvas with a shadow does not.
     let full = Viewport::full(2100, 2100);
     assert!(plain.composite_region(full, &ParseOptions::none()).is_ok());
@@ -43,7 +46,7 @@ fn a_layer_with_effects_and_no_group_is_padded() {
 #[test]
 fn a_shadow_layer_composites_in_suggested_tiles_within_the_budget() {
     let shadowed = one_layer(2100, true);
-    let edge = shadowed.suggested_tile_edge().unwrap();
+    let edge = shadowed.suggested_tile_edge(FULL_TIER_MAX_EDGE).unwrap();
     // The 16 px shadow margin pads each side of the tile.
     assert!(edge + 2 * 16 <= FULL_TIER_MAX_EDGE);
     assert!(edge < 2100);
@@ -75,7 +78,7 @@ fn a_flattened_document_is_checked_before_the_merged_read() {
     let refused = document.composite_region(Viewport::full(8192, 8192), &ParseOptions::none());
     assert!(matches!(refused, Err(PsdError::OverBudget { .. })));
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
-    let edge = document.suggested_tile_edge().unwrap();
+    let edge = document.suggested_tile_edge(FULL_TIER_MAX_EDGE).unwrap();
     let tile = Viewport::new(0, 0, edge, edge);
     assert!(
         document
@@ -111,7 +114,7 @@ fn shadow_document(canvas: u32, group_effect: bool, size: f64) -> PsdDocument {
 fn a_group_effect_around_a_layer_effect_pads_twice() {
     let canvas = 1800u32;
     let document = shadow_document(canvas, true, 600.0);
-    let edge = document.suggested_tile_edge().unwrap();
+    let edge = document.suggested_tile_edge(FULL_TIER_MAX_EDGE).unwrap();
     // Two margins at the 512 px cap bound the working size by the canvas.
     assert_eq!(edge, canvas);
     assert_suggested_edge_fits(&document, canvas, 1024);
@@ -128,12 +131,15 @@ fn two_large_padding_levels_are_refused_where_one_level_fits() {
     // the budget; one level costs 272 and fits.
     let canvas = 1900u32;
     let nested = shadow_document(canvas, true, 600.0);
-    assert_eq!(nested.suggested_tile_edge().unwrap(), 1);
+    assert_eq!(nested.suggested_tile_edge(FULL_TIER_MAX_EDGE).unwrap(), 1);
     let refused = nested.composite_region(Viewport::new(0, 0, 64, 64), &ParseOptions::none());
     assert!(matches!(refused, Err(PsdError::OverBudget { .. })));
 
     let single = shadow_document(canvas, false, 600.0);
-    assert_eq!(single.suggested_tile_edge().unwrap(), canvas);
+    assert_eq!(
+        single.suggested_tile_edge(FULL_TIER_MAX_EDGE).unwrap(),
+        canvas
+    );
     assert_suggested_edge_fits(&single, canvas, 512);
     let pixels = stitched_rgba8(&single, canvas, canvas, canvas);
     // The far corner is past the reach of the large shadow.
@@ -147,7 +153,7 @@ fn two_small_padding_levels_keep_a_usable_tile() {
     // nested document that the cap refused now renders in large tiles.
     let canvas = 1900u32;
     let nested = shadow_document(canvas, true, 6.0);
-    let edge = nested.suggested_tile_edge().unwrap();
+    let edge = nested.suggested_tile_edge(FULL_TIER_MAX_EDGE).unwrap();
     assert!(
         edge > 1000,
         "a small reach must allow a usable tile: {edge}"

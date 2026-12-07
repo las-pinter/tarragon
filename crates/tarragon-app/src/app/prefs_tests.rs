@@ -16,7 +16,7 @@ fn defaults() -> PrefsValues {
     PrefsValues {
         max_psd_workers: 3,
         max_multi_preview: 9,
-        large_canvas_mp: 20.0,
+        large_canvas_edge_cap_px: 8192,
         tile_grid: "3x3".to_owned(),
         color_tag_enabled: true,
         palette_size: 8,
@@ -81,7 +81,7 @@ fn ok_with_changed_values_stores_them() {
     let changed = PrefsValues {
         max_psd_workers: 5,
         max_multi_preview: 4,
-        large_canvas_mp: 30.5,
+        large_canvas_edge_cap_px: 4096,
         tile_grid: "2x2".to_owned(),
         color_tag_enabled: false,
         palette_size: 6,
@@ -100,6 +100,44 @@ fn ok_with_changed_values_stores_them() {
     // The stored number is the short decimal, not the widened `f32`.
     let stored = Settings::new(&rig.app.db).get(SettingKey::ColorTagMinShare);
     assert_eq!(stored.expect("read"), SettingValue::Float(0.3));
+}
+
+#[test]
+fn ok_updates_the_live_edge_cap_to_the_stored_value() {
+    let mut rig = Rig::new(&[], &[], 9);
+    assert_eq!(rig.app.thumbs.edge_cap(), 8192);
+
+    let lowered = PrefsValues {
+        large_canvas_edge_cap_px: 2048,
+        ..defaults()
+    };
+    open_with(&mut rig, lowered);
+    rig.click("Save", false);
+    assert_eq!(rig.app.thumbs.edge_cap(), 2048);
+
+    // The registry clamps the number on save, and the live cap takes that
+    // stored value, not the typed one.
+    let too_high = PrefsValues {
+        large_canvas_edge_cap_px: 50_000,
+        ..defaults()
+    };
+    open_with(&mut rig, too_high);
+    rig.click("Save", false);
+    assert_eq!(rig.app.thumbs.edge_cap(), 16_384);
+}
+
+#[test]
+fn the_full_tier_cap_defaults_agree() {
+    use tarragon_db::settings::SettingKind;
+    let SettingKind::Int { default, .. } = SettingKey::LargeCanvasEdgeCapPx.kind() else {
+        panic!("the full-tier cap is not an integer setting");
+    };
+    let default = u32::try_from(default).expect("the default fits in u32");
+    assert_eq!(default, tarragon_cache::store::FULL_EDGE_CAP);
+    assert_eq!(
+        default,
+        tarragon_render::renderer::RenderOptions::default().edge_cap
+    );
 }
 
 #[test]

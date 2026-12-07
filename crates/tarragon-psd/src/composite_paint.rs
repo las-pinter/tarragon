@@ -20,7 +20,7 @@
 //!
 //! The padded viewport must stay inside the full-tier cap on each axis. A tile
 //! keeps its padding when its edge plus twice the effect reach is at most
-//! [`FULL_TIER_MAX_EDGE`]. A larger tile loses the padding that does not fit,
+//! [`ParseOptions::edge_cap`]. A larger tile loses the padding that does not fit,
 //! and an exterior effect can then seam at that tile boundary.
 //!
 //! One file holds the paint of a layer and of a group, so the two paths share
@@ -42,7 +42,7 @@ use crate::error::PsdError;
 use crate::layer::{LayerBounds, LayerRecord};
 use crate::layer_source::{read_layer, solid_color};
 use crate::layer_tree::LayerNode;
-use crate::limits::{FULL_TIER_MAX_EDGE, ParseOptions};
+use crate::limits::ParseOptions;
 
 /// The painted planes of one layer over one viewport.
 pub(crate) struct LayerPaint {
@@ -70,7 +70,7 @@ impl Compositor {
             return Ok(());
         };
         let canvas = (document.file().header.width, document.file().header.height);
-        let padded = pad_viewport(viewport, effects.margin(), canvas);
+        let padded = pad_viewport(viewport, effects.margin(), canvas, options.edge_cap);
         let paint = Self::layer_paint(node, document, padded, options, &self.skips)?;
         let layer = document
             .file()
@@ -108,7 +108,7 @@ impl Compositor {
         options: &ParseOptions,
     ) -> Result<(), PsdError> {
         let canvas = (document.file().header.width, document.file().header.height);
-        let padded = pad_viewport(viewport, effects.margin(), canvas);
+        let padded = pad_viewport(viewport, effects.margin(), canvas, options.edge_cap);
         let paint = Self::group_paint(node, document, padded, options, &self.skips)?;
         let layer_bounds = layer_frame(node.bounds);
         self.apply_paint_with_effects(
@@ -478,12 +478,12 @@ fn layer_frame(bounds: LayerBounds) -> Frame {
     clippy::cast_sign_loss,
     reason = "the margin is finite and bounded by the effect size cap"
 )]
-fn pad_viewport(viewport: Viewport, margin: f32, canvas: (u32, u32)) -> Viewport {
+fn pad_viewport(viewport: Viewport, margin: f32, canvas: (u32, u32), edge_cap: u32) -> Viewport {
     if !margin.is_finite() || margin <= 0.0 {
         return viewport;
     }
-    let room_x = FULL_TIER_MAX_EDGE.saturating_sub(viewport.width()) / 2;
-    let room_y = FULL_TIER_MAX_EDGE.saturating_sub(viewport.height()) / 2;
+    let room_x = edge_cap.saturating_sub(viewport.width()) / 2;
+    let room_y = edge_cap.saturating_sub(viewport.height()) / 2;
     let margin_x = (margin.ceil() as u32).min(room_x);
     let margin_y = (margin.ceil() as u32).min(room_y);
     if margin_x == 0 && margin_y == 0 {

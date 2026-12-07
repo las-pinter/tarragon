@@ -37,7 +37,7 @@ impl Draft {
         let numbers = [
             v.max_psd_workers.to_string(),
             v.max_multi_preview.to_string(),
-            v.large_canvas_mp.to_string(),
+            v.large_canvas_edge_cap_px.to_string(),
             v.palette_size.to_string(),
             v.min_share.to_string(),
             v.neutral_s.to_string(),
@@ -57,7 +57,7 @@ impl Draft {
         Some(PrefsValues {
             max_psd_workers: number(&n[WORKERS])?,
             max_multi_preview: number(&n[MULTI])?,
-            large_canvas_mp: float(&n[CANVAS])?,
+            large_canvas_edge_cap_px: number(&n[CANVAS])?,
             palette_size: number(&n[PALETTE])?,
             min_share: float(&n[SHARE])?,
             neutral_s: float(&n[NEUTRAL])?,
@@ -70,7 +70,7 @@ impl Draft {
     pub(super) fn valid(&self, index: usize) -> bool {
         let text = &self.numbers[index];
         match index {
-            CANVAS | SHARE | NEUTRAL => float(text).is_some(),
+            SHARE | NEUTRAL => float(text).is_some(),
             _ => number::<u32>(text).is_some(),
         }
     }

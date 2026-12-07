@@ -35,8 +35,8 @@ impl Tier {
 
     /// Return the longest-edge limit in pixels for this tier.
     ///
-    /// The full tier has no tier limit. The render pass applies the 8192 px
-    /// cap. A renderer never upscales.
+    /// The full tier has no tier limit. The render pass applies the configured
+    /// full-tier edge cap. A renderer never upscales.
     #[must_use]
     pub const fn max_edge(self) -> Option<u32> {
         match self {

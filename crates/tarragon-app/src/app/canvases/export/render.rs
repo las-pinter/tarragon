@@ -38,8 +38,14 @@ impl std::fmt::Display for Failure {
 }
 
 /// Compose `scene` and write it at `destination`; the answer is the written
-/// path.
-pub(super) fn export(scene: &Scene, ctx: &Context, destination: &Path) -> Result<PathBuf, Failure> {
+/// path. Files that decode through the renderer use `edge_cap` as their
+/// longest-edge limit.
+pub(super) fn export(
+    scene: &Scene,
+    ctx: &Context,
+    destination: &Path,
+    edge_cap: u32,
+) -> Result<PathBuf, Failure> {
     let sources: Vec<Option<PathBuf>> = scene
         .items
         .iter()
@@ -54,7 +60,7 @@ pub(super) fn export(scene: &Scene, ctx: &Context, destination: &Path) -> Result
         sources
             .get(index)
             .and_then(Option::as_ref)
-            .and_then(|path| decode(path))
+            .and_then(|path| decode(path, edge_cap))
     });
     save(&image, destination)?;
     Ok(destination.to_path_buf())
@@ -63,10 +69,13 @@ pub(super) fn export(scene: &Scene, ctx: &Context, destination: &Path) -> Result
 /// Decode one file through the render crate, which applies the orientation
 /// and the decode limits and covers formats the image crate does not, such as
 /// PSD.
-fn decode(path: &Path) -> Option<RgbaImage> {
-    tarragon_render::registry::render(path)
-        .ok()
-        .map(|image| image.to_rgba8())
+fn decode(path: &Path, edge_cap: u32) -> Option<RgbaImage> {
+    tarragon_render::registry::render_with(
+        path,
+        &tarragon_render::renderer::RenderOptions { edge_cap },
+    )
+    .ok()
+    .map(|image| image.to_rgba8())
 }
 
 /// Compose the scene over the board colour. `image` decodes the nth image

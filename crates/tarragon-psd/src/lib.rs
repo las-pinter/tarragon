@@ -5,7 +5,8 @@
 //! The parser reads the Photoshop binary format directly. It does not use a
 //! `psd` crate. The parser reads the full layer-and-mask section and the
 //! merged image data section. A region read decodes only a viewport. The
-//! 8192 px full-tier cap and the 120 s deadline live in [`limits`].
+//! full-tier edge cap (8192 px by default) and the 120 s deadline live in
+//! [`limits`].
 //!
 //! The compositor reads layers in order over one viewport at a time. It honors
 //! visibility, opacity, fill opacity, blend mode, masks, clipping masks,

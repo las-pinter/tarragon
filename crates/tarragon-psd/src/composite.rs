@@ -42,8 +42,8 @@ impl PsdDocument {
     /// Composite the document layers over a viewport.
     ///
     /// The region is viewport-sized. The full canvas is never allocated, so
-    /// the caller composites one tile at a time. The 120 s deadline and
-    /// the 8192 px cap are enforced by the underlying reads.
+    /// the caller composites one tile at a time. The deadline and the
+    /// [`ParseOptions::edge_cap`] are enforced by the underlying reads.
     ///
     /// # Tiling contract
     ///
@@ -53,8 +53,9 @@ impl PsdDocument {
     /// gives the pixel count and [`PsdDocument::suggested_tile_edge`] a square
     /// edge. A layer, clip layer or group with effects pads the viewport by up
     /// to `MAX_EFFECT_SIZE` on each side, and the padding counts in the
-    /// estimate. The tile edge plus the padding must also stay within
-    /// [`crate::limits::FULL_TIER_MAX_EDGE`].
+    /// estimate. The tile edge plus the padding must stay within the
+    /// [`crate::limits::ParseOptions::edge_cap`] the caller passes. A tile that
+    /// covers the whole canvas needs no padding.
     ///
     /// # Errors
     ///
@@ -66,7 +67,7 @@ impl PsdDocument {
         viewport: Viewport,
         options: &ParseOptions,
     ) -> Result<CompositeRegion, PsdError> {
-        self.file().check_region(viewport)?;
+        self.file().check_region(viewport, options.edge_cap)?;
         // A flattened document has no layer records, so the compositor falls
         // back to the merged preview image (the background).
         if self.file().layers.is_empty() {

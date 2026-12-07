@@ -1,6 +1,6 @@
 //! Tile helpers: composite a canvas in square tiles and stitch the pixels.
 
-use tarragon_psd::{ParseOptions, PsdDocument, Viewport};
+use tarragon_psd::{FULL_TIER_MAX_EDGE, ParseOptions, PsdDocument, Viewport};
 
 /// Composite `width` by `height` in square tiles of `edge` and stitch the RGBA8
 /// bytes row by row.
@@ -68,7 +68,9 @@ pub fn peak_resident_bytes() -> Option<u64> {
 ///
 /// Panics when the working size is over `max_tile_pixels`.
 pub fn assert_suggested_edge_fits(document: &PsdDocument, canvas: u32, padding: u32) {
-    let edge = document.suggested_tile_edge().expect("the edge");
+    let edge = document
+        .suggested_tile_edge(FULL_TIER_MAX_EDGE)
+        .expect("the edge");
     let working = u64::from((edge + 2 * padding).min(canvas));
     let allowed = document.max_tile_pixels().expect("the pixels");
     assert!(

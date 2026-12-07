@@ -29,7 +29,7 @@ use zip::ZipArchive;
 use zip::result::ZipError;
 
 use crate::limits::{MAX_DECODE_ALLOC_BYTES, MAX_DOCUMENT_EDGE, decode_with_limits};
-use crate::renderer::RenderedImage;
+use crate::renderer::{RenderOptions, RenderedImage};
 
 /// The flattened canvas member. It wins when both members exist.
 const MERGED_MEMBER: &str = "mergedimage.png";
@@ -59,6 +59,19 @@ const MAX_MEMBER_BYTES: u64 = 600 * 1024 * 1024;
 /// `UnexpectedEof` (member data shorter than the declared size) means corrupt
 /// bytes, so it maps to `Decode`. Every other kind maps to `Io`.
 pub fn render_kra_image(path: &Path) -> Result<RenderedImage, RenderError> {
+    render_kra_image_with(path, &RenderOptions::default())
+}
+
+/// [`render_kra_image`] with the registry options. The Krita renderer has
+/// nothing to tune, so it ignores them.
+///
+/// # Errors
+///
+/// Returns the errors of [`render_kra_image`].
+pub fn render_kra_image_with(
+    path: &Path,
+    _options: &RenderOptions,
+) -> Result<RenderedImage, RenderError> {
     let file = std::fs::File::open(path).map_err(|source| RenderError::Io {
         path: path.to_path_buf(),
         source,

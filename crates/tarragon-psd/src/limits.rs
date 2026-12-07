@@ -1,6 +1,7 @@
 //! Parse limits: the full-tier cap, the deadline, and the parse options.
 //!
-//! The full-tier render caps the long edge at [`FULL_TIER_MAX_EDGE`] pixels.
+//! The default full-tier render cap is [`FULL_TIER_MAX_EDGE`] pixels; a
+//! [`ParseOptions::edge_cap`] carries the cap a caller asks for.
 //! The whole render has a [`PARSE_DEADLINE_SECS`] second deadline. A deadline
 //! that is already expired returns [`PsdError::Timeout`] before any pixel
 //! work. A cancel flag stops the work early with [`PsdError::Cancelled`].
@@ -11,7 +12,9 @@ use std::time::{Duration, Instant};
 
 use crate::error::PsdError;
 
-/// The full-tier long-edge cap in pixels.
+/// The default full-tier long-edge cap in pixels.
+///
+/// A [`ParseOptions::edge_cap`] carries the cap a caller asks for.
 pub const FULL_TIER_MAX_EDGE: u32 = 8192;
 
 /// The whole-parse budget in seconds.
@@ -141,6 +144,8 @@ pub struct ParseOptions {
     pub deadline: Option<Deadline>,
     /// The cooperative cancel flag. `None` means the work cannot be cancelled.
     pub cancel: Option<Arc<AtomicBool>>,
+    /// The most pixels on the longest edge of one output region.
+    pub edge_cap: u32,
 }
 
 impl ParseOptions {
@@ -150,6 +155,7 @@ impl ParseOptions {
         Self {
             deadline: None,
             cancel: None,
+            edge_cap: FULL_TIER_MAX_EDGE,
         }
     }
 
@@ -159,6 +165,7 @@ impl ParseOptions {
         Self {
             deadline: Some(Deadline::after(Duration::from_secs(seconds))),
             cancel: None,
+            edge_cap: FULL_TIER_MAX_EDGE,
         }
     }
 
@@ -168,6 +175,7 @@ impl ParseOptions {
         Self {
             deadline: Some(deadline),
             cancel: None,
+            edge_cap: FULL_TIER_MAX_EDGE,
         }
     }
 
@@ -176,6 +184,14 @@ impl ParseOptions {
     #[must_use]
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = Some(cancel);
+        self
+    }
+
+    /// Return these options with `edge_cap` as the longest-edge cap. A cap of
+    /// zero is treated as one, because no output can hold no pixels.
+    #[must_use]
+    pub const fn with_edge_cap(mut self, edge_cap: u32) -> Self {
+        self.edge_cap = if edge_cap == 0 { 1 } else { edge_cap };
         self
     }
 
@@ -207,17 +223,19 @@ impl Default for ParseOptions {
     }
 }
 
-/// Clamp a canvas to the full-tier cap. The long edge never exceeds the cap.
+/// Clamp a canvas to `edge_cap`. The long edge never exceeds the cap, and a
+/// cap of zero is treated as one.
 #[must_use]
-pub fn full_tier_size(width: u32, height: u32) -> (u32, u32) {
+pub fn full_tier_size(width: u32, height: u32, edge_cap: u32) -> (u32, u32) {
+    let edge_cap = edge_cap.max(1);
     let long = width.max(height);
-    if long <= FULL_TIER_MAX_EDGE {
+    if long <= edge_cap {
         return (width, height);
     }
-    let cap = u64::from(FULL_TIER_MAX_EDGE);
+    let cap = u64::from(edge_cap);
     let scale = |value: u32| {
         let scaled = u64::from(value) * cap / u64::from(long);
-        u32::try_from(scaled).unwrap_or(FULL_TIER_MAX_EDGE).max(1)
+        u32::try_from(scaled).unwrap_or(edge_cap).max(1)
     };
     (scale(width), scale(height))
 }
@@ -233,15 +251,33 @@ mod tests {
 
     #[test]
     fn a_small_canvas_keeps_its_size() {
-        assert_eq!(full_tier_size(640, 480), (640, 480));
-        assert_eq!(full_tier_size(8192, 100), (8192, 100));
+        assert_eq!(full_tier_size(640, 480, FULL_TIER_MAX_EDGE), (640, 480));
+        assert_eq!(full_tier_size(8192, 100, FULL_TIER_MAX_EDGE), (8192, 100));
     }
 
     #[test]
     fn a_large_canvas_is_capped_on_the_long_edge() {
-        assert_eq!(full_tier_size(9000, 9000), (8192, 8192));
-        assert_eq!(full_tier_size(16000, 8000), (8192, 4096));
-        assert_eq!(full_tier_size(8000, 16000), (4096, 8192));
+        assert_eq!(full_tier_size(9000, 9000, FULL_TIER_MAX_EDGE), (8192, 8192));
+        assert_eq!(
+            full_tier_size(16000, 8000, FULL_TIER_MAX_EDGE),
+            (8192, 4096)
+        );
+        assert_eq!(
+            full_tier_size(8000, 16000, FULL_TIER_MAX_EDGE),
+            (4096, 8192)
+        );
+    }
+
+    #[test]
+    fn a_lowered_cap_caps_the_canvas() {
+        assert_eq!(full_tier_size(4000, 2000, 2048), (2048, 1024));
+        assert_eq!(full_tier_size(1000, 800, 2048), (1000, 800));
+    }
+
+    #[test]
+    fn a_zero_cap_is_treated_as_one() {
+        assert_eq!(ParseOptions::none().with_edge_cap(0).edge_cap, 1);
+        assert_eq!(full_tier_size(10, 5, 0), (1, 1));
     }
 
     #[test]
@@ -249,6 +285,8 @@ mod tests {
         assert_eq!(FULL_TIER_MAX_EDGE, 8192);
         let options = ParseOptions::default();
         assert!(options.deadline.is_some());
+        assert_eq!(options.edge_cap, FULL_TIER_MAX_EDGE);
+        assert_eq!(options.with_edge_cap(2048).edge_cap, 2048);
     }
 
     #[test]

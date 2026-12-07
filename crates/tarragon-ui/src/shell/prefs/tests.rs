@@ -10,7 +10,7 @@ fn values() -> PrefsValues {
     PrefsValues {
         max_psd_workers: 3,
         max_multi_preview: 9,
-        large_canvas_mp: 20.0,
+        large_canvas_edge_cap_px: 8192,
         tile_grid: "3x3".to_owned(),
         color_tag_enabled: true,
         palette_size: 8,

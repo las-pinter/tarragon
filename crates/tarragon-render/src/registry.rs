@@ -15,28 +15,28 @@ use tarragon_core::error::RenderError;
 pub use tarragon_core::format::SUPPORTED_EXTENSIONS;
 use tarragon_core::format::is_supported_extension;
 
-use crate::clip::render_clip_image;
+use crate::clip::render_clip_image_with;
 use crate::guard::run_guarded;
-use crate::krita::render_kra_image;
-use crate::plain::render_plain_image;
-use crate::psd::render_psd_image;
-use crate::renderer::{RenderedImage, Renderer};
+use crate::krita::render_kra_image_with;
+use crate::plain::render_plain_image_with;
+use crate::psd::render_psd_with_edge_cap;
+use crate::renderer::{RenderOptions, RenderedImage, Renderer};
 
 /// The specialized format dispatch. Keys are lower case with a leading dot.
 ///
 /// The table holds the formats that decode their own container. Every other
 /// supported format uses the plain renderer.
 pub const FORMAT_DISPATCH: &[(&str, Renderer)] = &[
-    (".clip", render_clip_image),
-    (".kra", render_kra_image),
-    (".psd", render_psd_image),
-    (".psb", render_psd_image),
+    (".clip", render_clip_image_with),
+    (".kra", render_kra_image_with),
+    (".psd", render_psd_with_edge_cap),
+    (".psb", render_psd_with_edge_cap),
 ];
 
 /// The renderer for a format with no specialized entry: the plain renderer.
 ///
 /// The plain renderer decodes JPEG, PNG, WebP, and TIFF.
-pub const DEFAULT_RENDERER: Renderer = render_plain_image;
+pub const DEFAULT_RENDERER: Renderer = render_plain_image_with;
 
 /// Return the renderer for `extension`, a dotted key such as `.png`.
 ///
@@ -49,6 +49,17 @@ pub fn renderer_for(extension: &str) -> Renderer {
         .iter()
         .find_map(|(known, renderer)| (*known == key).then_some(*renderer))
         .unwrap_or(DEFAULT_RENDERER)
+}
+
+/// Render `path` with the default options.
+///
+/// This is [`render_with`] with [`RenderOptions::default`].
+///
+/// # Errors
+///
+/// Returns the errors of [`render_with`].
+pub fn render(path: &Path) -> Result<RenderedImage, RenderError> {
+    render_with(path, &RenderOptions::default())
 }
 
 /// Render `path` to an oriented image the cache store and the UI consume.
@@ -65,7 +76,7 @@ pub fn renderer_for(extension: &str) -> Renderer {
 /// [`RenderError::Decode`] when the file cannot be decoded. Returns
 /// [`RenderError::Panicked`] when the renderer panics; every format passes the
 /// same panic guard here.
-pub fn render(path: &Path) -> Result<RenderedImage, RenderError> {
+pub fn render_with(path: &Path, options: &RenderOptions) -> Result<RenderedImage, RenderError> {
     let Some(extension) = path.extension().and_then(OsStr::to_str) else {
         // No extension means no dotted key. Report the file name, not a bare
         // dot, so the error-state card shows a clear token.
@@ -81,21 +92,23 @@ pub fn render(path: &Path) -> Result<RenderedImage, RenderError> {
         return Err(RenderError::UnsupportedFormat(format!(".{extension}")));
     }
     let renderer = renderer_for(&format!(".{extension}"));
-    run_guarded(path, || renderer(path))
+    run_guarded(path, || renderer(path, options))
 }
 
 #[cfg(test)]
 mod tests {
     use image::DynamicImage;
 
-    use crate::clip::render_clip_image;
-    use crate::krita::render_kra_image;
-    use crate::plain::render_plain_image;
-    use crate::psd::render_psd_image;
+    use crate::clip::render_clip_image_with;
+    use crate::krita::render_kra_image_with;
+    use crate::plain::render_plain_image_with;
+    use crate::psd::render_psd_with_edge_cap;
     use crate::registry::{
-        DEFAULT_RENDERER, FORMAT_DISPATCH, SUPPORTED_EXTENSIONS, render, renderer_for,
+        DEFAULT_RENDERER, FORMAT_DISPATCH, SUPPORTED_EXTENSIONS, render, render_with, renderer_for,
     };
-    use crate::renderer::Renderer;
+    use crate::renderer::{RenderOptions, Renderer};
+
+    use tarragon_core::error::RenderError;
 
     #[test]
     fn the_render_gate_accepts_a_supported_fixture() {
@@ -110,6 +123,33 @@ mod tests {
             .expect("write the fixture");
         let rendered = render(&path).expect("the gate accepted a supported extension");
         assert_eq!((rendered.width(), rendered.height()), (4, 3));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn render_with_passes_the_edge_cap_to_the_psd_renderer() {
+        use crate::psd_builder::{DocumentSpec, LayerSpec, build_psd};
+
+        // An empty merged section sends the file to the compositor, which
+        // refuses a canvas over the cap.
+        let mut spec = DocumentSpec::new(8, 8, 8, 3);
+        spec.layers.push(LayerSpec::opaque((0, 0, 8, 8), [1, 2, 3]));
+        spec.merged_section = Some(Vec::new());
+        let folder = std::env::temp_dir().join(format!(
+            "tarragon-render-cap-{}",
+            tarragon_core::testing::run_tag()
+        ));
+        std::fs::create_dir_all(&folder).expect("create the temp folder");
+        let path = folder.join("capped.psd");
+        std::fs::write(&path, build_psd(&spec)).expect("write the fixture");
+
+        let whole = render_with(&path, &RenderOptions { edge_cap: 8192 });
+        assert!(whole.is_ok(), "the default cap composites: {whole:?}");
+        let lowered = render_with(&path, &RenderOptions { edge_cap: 4 });
+        assert!(
+            matches!(lowered, Err(RenderError::TooLarge { edge: 8, cap: 4 })),
+            "{lowered:?}"
+        );
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -133,7 +173,7 @@ mod tests {
     fn the_default_renderer_is_the_plain_renderer() {
         assert!(std::ptr::fn_addr_eq(
             DEFAULT_RENDERER,
-            render_plain_image as Renderer
+            render_plain_image_with as Renderer
         ));
     }
 
@@ -141,7 +181,7 @@ mod tests {
     fn the_clip_format_uses_the_clip_renderer() {
         assert!(std::ptr::fn_addr_eq(
             renderer_for(".clip"),
-            render_clip_image as Renderer
+            render_clip_image_with as Renderer
         ));
     }
 
@@ -149,7 +189,7 @@ mod tests {
     fn the_kra_format_uses_the_krita_renderer() {
         assert!(std::ptr::fn_addr_eq(
             renderer_for(".kra"),
-            render_kra_image as Renderer
+            render_kra_image_with as Renderer
         ));
     }
 
@@ -157,7 +197,7 @@ mod tests {
     fn the_photoshop_formats_use_the_psd_renderer() {
         for key in [".psd", ".psb", ".PSD", ".Psb"] {
             assert!(
-                std::ptr::fn_addr_eq(renderer_for(key), render_psd_image as Renderer),
+                std::ptr::fn_addr_eq(renderer_for(key), render_psd_with_edge_cap as Renderer),
                 "wrong renderer: {key}"
             );
         }

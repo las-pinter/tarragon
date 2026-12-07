@@ -33,8 +33,9 @@ pub(super) const fn description(group: Group) -> &'static str {
     match group {
         Group::Performance => {
             "How much work runs at once and how many pictures a multi-selection \
-             shows. Max PSD workers, the large canvas threshold, and the tile \
-             grid size are saved, but nothing reads them yet."
+             shows. The full-resolution edge cap applies at once; a higher cap \
+             needs more memory. Max PSD workers and the tile grid size are \
+             saved, but nothing reads them yet."
         }
         Group::ColorTagging => {
             "Sort each image into color buckets for the gallery filter. Changes \
@@ -89,7 +90,7 @@ pub(super) fn show(
             });
             fields::pair(ui, |ui, column| {
                 if column == 0 {
-                    fields::number(ui, draft, CANVAS, "Large canvas threshold (MP)");
+                    fields::number(ui, draft, CANVAS, "Full-resolution edge cap (px)");
                 } else {
                     let current = &mut draft.rest.tile_grid;
                     fields::choice(ui, "tile_grid", "Tile grid size", current, TILE_GRIDS);

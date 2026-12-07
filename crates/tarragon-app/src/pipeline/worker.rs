@@ -9,7 +9,7 @@ use std::time::Duration;
 use crossbeam_channel::{SendTimeoutError, Sender};
 use image::{DynamicImage, RgbaImage};
 use tarragon_cache::store::{CacheEntry, CacheStore};
-use tarragon_cache::{full_image, image_for_tier, thumb_image};
+use tarragon_cache::{full_image_with_cap, image_for_tier_with_cap, thumb_image};
 use tarragon_core::tier::Tier;
 use tarragon_db::repository::ThumbnailWrite;
 use tarragon_render::color::{ColorTagConfig, ColorTags};
@@ -218,7 +218,13 @@ fn process(shared: &Shared, job: &Job) -> Result<Rendered, ThumbError> {
         log_failure(&job.path, &error);
         error
     })?;
-    match shared.cache.write_all(&image, &job.folder, &job.uuid, name) {
+    // One read for the cache write and the in-memory tier, so a Save that
+    // lands between them cannot show a different cap than the file holds.
+    let edge_cap = shared.cache.edge_cap();
+    match shared
+        .cache
+        .write_all_with_cap(&image, &job.folder, &job.uuid, name, edge_cap)
+    {
         Ok(entry) => {
             // The row goes first, so a received result means a queued row.
             let _ = shared.rows.send(Message::Row {
@@ -235,9 +241,11 @@ fn process(shared: &Shared, job: &Job) -> Result<Rendered, ThumbError> {
     let tier_image = match job.tier {
         // The full tier is capped like the cache file; an image under the cap
         // moves instead of copying.
-        Tier::Full => Some(full_image(image).into_rgba8()),
+        Tier::Full => Some(full_image_with_cap(image, edge_cap).into_rgba8()),
         Tier::Thumb320 => None,
-        tier @ Tier::Preview1024 => Some(image_for_tier(&image, tier).into_rgba8()),
+        tier @ Tier::Preview1024 => {
+            Some(image_for_tier_with_cap(&image, tier, edge_cap).into_rgba8())
+        }
     };
     Ok(Rendered {
         thumb: thumb.into_rgba8(),

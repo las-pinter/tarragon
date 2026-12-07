@@ -12,7 +12,7 @@ use image::ImageReader;
 use tarragon_core::error::RenderError;
 
 use crate::limits::{MAX_PLAIN_ALLOC_BYTES, MAX_PLAIN_EDGE, decode_with_limits};
-use crate::renderer::RenderedImage;
+use crate::renderer::{RenderOptions, RenderedImage};
 
 /// Decode `path` to a `DynamicImage` with the EXIF orientation applied.
 ///
@@ -26,6 +26,19 @@ use crate::renderer::RenderedImage;
 /// Returns [`RenderError::Io`] when the file cannot be read. Returns
 /// [`RenderError::Decode`] when the bytes are not a decodable image.
 pub fn render_plain_image(path: &Path) -> Result<RenderedImage, RenderError> {
+    render_plain_image_with(path, &RenderOptions::default())
+}
+
+/// [`render_plain_image`] with the registry options. The plain renderer has
+/// nothing to tune, so it ignores them.
+///
+/// # Errors
+///
+/// Returns the errors of [`render_plain_image`].
+pub fn render_plain_image_with(
+    path: &Path,
+    _options: &RenderOptions,
+) -> Result<RenderedImage, RenderError> {
     let file = std::fs::File::open(path).map_err(|source| RenderError::Io {
         path: path.to_path_buf(),
         source,

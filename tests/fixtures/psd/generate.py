@@ -70,8 +70,8 @@ from psd_tools.terminology import Unit
 
 FIXTURE_DIR = Path(__file__).resolve().parent
 
-# The large PSB is larger than the 8192 px cap and larger than the 20 MP
-# large-canvas threshold, so CI exercises both limits.
+# The large PSB is larger than the default 8192 px full-tier edge cap, so CI
+# exercises the stepped merged read with it.
 LARGE_PSB_EDGE = 9000
 
 RGB = ColorMode.RGB

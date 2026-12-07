@@ -15,7 +15,7 @@ fn settings_sample_value(key: SettingKey) -> SettingValue {
         SettingKey::ColorTagMinShare => SettingValue::Float(0.25),
         SettingKey::ColorTagNeutralSThreshold => SettingValue::Float(0.30),
         SettingKey::DebugMode => SettingValue::Bool(true),
-        SettingKey::LargeCanvasThresholdMp => SettingValue::Float(50.5),
+        SettingKey::LargeCanvasEdgeCapPx => SettingValue::Int(4096),
         SettingKey::MaxMultiPreview => SettingValue::Int(25),
         SettingKey::MaxPsdWorkers => SettingValue::Int(5),
         SettingKey::TileGridSize => SettingValue::Text("2x2".to_owned()),
@@ -140,16 +140,35 @@ fn settings_clamp_a_stored_float_above_the_maximum() {
     let temp = TempDb::new();
     let settings = Settings::new(&temp.db);
     settings
-        .set(
-            SettingKey::LargeCanvasThresholdMp,
-            SettingValue::Float(9999.0),
-        )
+        .set(SettingKey::ColorTagMinShare, SettingValue::Float(9.0))
+        .expect("set");
+    assert_eq!(
+        settings.get(SettingKey::ColorTagMinShare).expect("read"),
+        SettingValue::Float(1.0)
+    );
+}
+
+#[test]
+fn the_large_canvas_edge_cap_clamps_to_its_range() {
+    let temp = TempDb::new();
+    let settings = Settings::new(&temp.db);
+    settings
+        .set(SettingKey::LargeCanvasEdgeCapPx, SettingValue::Int(1))
         .expect("set");
     assert_eq!(
         settings
-            .get(SettingKey::LargeCanvasThresholdMp)
+            .get(SettingKey::LargeCanvasEdgeCapPx)
             .expect("read"),
-        SettingValue::Float(1000.0)
+        SettingValue::Int(1024)
+    );
+    settings
+        .set(SettingKey::LargeCanvasEdgeCapPx, SettingValue::Int(50_000))
+        .expect("set");
+    assert_eq!(
+        settings
+            .get(SettingKey::LargeCanvasEdgeCapPx)
+            .expect("read"),
+        SettingValue::Int(16384)
     );
 }
 
@@ -222,14 +241,12 @@ fn settings_repair_a_stored_float_for_an_int_key() {
 fn settings_repair_a_stored_int_for_a_float_key() {
     let temp = TempDb::new();
     temp.db
-        .set_setting("large_canvas_threshold_mp", "50")
+        .set_setting("color_tag_min_share", "50")
         .expect("seed the bad value");
     let settings = Settings::new(&temp.db);
     assert_eq!(
-        settings
-            .get(SettingKey::LargeCanvasThresholdMp)
-            .expect("read"),
-        SettingValue::Float(20.0)
+        settings.get(SettingKey::ColorTagMinShare).expect("read"),
+        SettingValue::Float(0.10)
     );
 }
 
@@ -444,17 +461,12 @@ fn set_rejects_a_non_finite_float_and_does_not_persist() {
     let settings = Settings::new(&temp.db);
     for value in [f64::INFINITY, f64::NAN] {
         let error = settings
-            .set(
-                SettingKey::LargeCanvasThresholdMp,
-                SettingValue::Float(value),
-            )
+            .set(SettingKey::ColorTagMinShare, SettingValue::Float(value))
             .expect_err("a non-finite float is not valid");
         assert!(matches!(error, SettingsError::NonFinite { .. }), "{error}");
     }
     assert_eq!(
-        temp.db
-            .setting("large_canvas_threshold_mp")
-            .expect("read raw"),
+        temp.db.setting("color_tag_min_share").expect("read raw"),
         None
     );
 }

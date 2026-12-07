@@ -45,8 +45,8 @@ pub enum SettingKey {
     ColorTagNeutralSThreshold,
     /// Debug log level.
     DebugMode,
-    /// Large-canvas threshold in megapixels.
-    LargeCanvasThresholdMp,
+    /// Full-tier longest-edge cap in pixels.
+    LargeCanvasEdgeCapPx,
     /// Maximum multi-preview count.
     MaxMultiPreview,
     /// Maximum PSD worker count.
@@ -67,7 +67,7 @@ impl SettingKey {
         Self::ColorTagMinShare,
         Self::ColorTagNeutralSThreshold,
         Self::DebugMode,
-        Self::LargeCanvasThresholdMp,
+        Self::LargeCanvasEdgeCapPx,
         Self::MaxMultiPreview,
         Self::MaxPsdWorkers,
         Self::TileGridSize,
@@ -86,7 +86,7 @@ impl SettingKey {
             Self::ColorTagMinShare => "color_tag_min_share",
             Self::ColorTagNeutralSThreshold => "color_tag_neutral_s_threshold",
             Self::DebugMode => "debug_mode",
-            Self::LargeCanvasThresholdMp => "large_canvas_threshold_mp",
+            Self::LargeCanvasEdgeCapPx => "large_canvas_edge_cap_px",
             Self::MaxMultiPreview => "max_multi_preview",
             Self::MaxPsdWorkers => "max_psd_workers",
             Self::TileGridSize => "tile_grid_size",
@@ -124,10 +124,10 @@ impl SettingKey {
                 max: 1.0,
             },
             Self::DebugMode => SettingKind::Bool { default: false },
-            Self::LargeCanvasThresholdMp => SettingKind::Float {
-                default: 20.0,
-                min: 0.1,
-                max: 1000.0,
+            Self::LargeCanvasEdgeCapPx => SettingKind::Int {
+                default: 8192,
+                min: 1024,
+                max: 16384,
             },
             Self::MaxMultiPreview => SettingKind::Int {
                 default: 9,

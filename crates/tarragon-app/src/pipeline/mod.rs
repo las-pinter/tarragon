@@ -26,7 +26,7 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 #[cfg(test)]
@@ -110,13 +110,22 @@ pub struct Config {
 }
 
 impl Config {
-    /// The production setup: the registry renderer and the scan pool size.
+    /// The production setup: the scan pool size and a renderer that reads the
+    /// cache's live full-tier cap.
     #[must_use]
     pub fn new(cache: CacheStore) -> Self {
+        let edge_cap = cache.edge_cap_handle();
         Self {
             cache,
             workers: worker_pool_size(),
-            render: Arc::new(tarragon_render::registry::render),
+            render: Arc::new(move |path| {
+                tarragon_render::registry::render_with(
+                    path,
+                    &tarragon_render::renderer::RenderOptions {
+                        edge_cap: edge_cap.load(Ordering::Relaxed),
+                    },
+                )
+            }),
         }
     }
 }
@@ -222,6 +231,9 @@ pub struct Pipeline {
     workers: Vec<JoinHandle<()>>,
     writer: Option<JoinHandle<()>>,
     counters: Arc<Counters>,
+    /// The live full-tier edge cap shared by the cache store and the render
+    /// closure.
+    edge_cap: Arc<AtomicU32>,
 }
 
 impl Pipeline {
@@ -269,6 +281,7 @@ impl Pipeline {
             workers: Vec::new(),
             writer: None,
             counters: Arc::default(),
+            edge_cap: config.cache.edge_cap_handle(),
         };
         // A failed spawn drops `pipeline`, which stops the threads so far.
         pipeline.writer = Some(
@@ -322,6 +335,12 @@ impl Pipeline {
     #[must_use]
     pub fn cache_root(&self) -> &Path {
         &self.cache_root
+    }
+
+    /// Share the live full-tier edge cap the cache and the renders use.
+    #[must_use]
+    pub(crate) fn edge_cap_handle(&self) -> Arc<AtomicU32> {
+        Arc::clone(&self.edge_cap)
     }
 
     /// The database the pipeline stores its rows in.

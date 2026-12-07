@@ -42,8 +42,9 @@ impl PsdDocument {
     /// The merged image is the flattened picture the authoring program saved.
     /// The color conversion is the one the compositor uses for a flattened
     /// document. The returned region is `ceil(width / step)` by
-    /// `ceil(height / step)`, and its viewport starts at the origin. The 8192
-    /// px cap applies to that output, so a canvas over the cap reads through a
+    /// `ceil(height / step)`, and its viewport starts at the origin. The
+    /// configured [`ParseOptions::edge_cap`] applies to that output, so a
+    /// canvas over the cap reads through a
     /// step. The memory is the output plus one source row.
     ///
     /// # Errors

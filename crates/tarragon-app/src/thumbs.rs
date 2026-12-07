@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, TryRecvError};
@@ -136,6 +137,8 @@ pub struct Thumbs {
     canvas_keys: HashSet<PathBuf>,
     /// The canvas results since the last take.
     canvas_results: Vec<CanvasResult>,
+    /// The full-tier edge cap, shared with the cache and the renderer.
+    edge_cap: Arc<AtomicU32>,
 }
 
 impl Thumbs {
@@ -150,8 +153,10 @@ impl Thumbs {
         repaint: Repaint,
     ) -> Self {
         let counters = pipeline.counters();
+        let edge_cap = pipeline.edge_cap_handle();
         Self {
             counters,
+            edge_cap,
             slot: Slot::Idle(pipeline),
             results,
             feed: Feed::new(GRID_BUDGET_BYTES),
@@ -170,6 +175,18 @@ impl Thumbs {
             canvas_keys: HashSet::new(),
             canvas_results: Vec::new(),
         }
+    }
+
+    /// Store `cap` as the full-tier longest edge for the next render and cache
+    /// write. A cap of zero is treated as one.
+    pub fn set_edge_cap(&self, cap: u32) {
+        self.edge_cap.store(cap.max(1), Ordering::Relaxed);
+    }
+
+    /// The full-tier edge cap the next render and cache write use.
+    #[must_use]
+    pub(crate) fn edge_cap(&self) -> u32 {
+        self.edge_cap.load(Ordering::Relaxed).max(1)
     }
 
     /// Run before the gallery draws: start or finish the open, then apply a

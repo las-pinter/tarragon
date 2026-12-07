@@ -3,11 +3,12 @@
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{Context, TextureHandle, Ui, ViewportCommand};
-use tarragon_cache::store::CacheStore;
+use tarragon_cache::store::{CacheStore, FULL_EDGE_CAP};
 use tarragon_db::Database;
 use tarragon_db::settings::{SettingKey, SettingValue, Settings, SettingsError, WindowState};
 use tarragon_ui::Shell;
@@ -448,11 +449,25 @@ fn start_thumbs(
             SettingValue::None
         });
     let cache_root = data_dir::cache_root(db_path, &setting);
-    let cache = CacheStore::new(cache_root.clone());
+    let cache = CacheStore::new(cache_root.clone())
+        .with_edge_cap(Arc::new(AtomicU32::new(edge_cap_px(db))));
     let repaint = repaint_of(repaint_ctx);
-    let (pipeline, results) =
-        Pipeline::new(Config::new(cache), Arc::clone(db), Arc::clone(&repaint))?;
+    let config = Config::new(cache);
+    let (pipeline, results) = Pipeline::new(config, Arc::clone(db), Arc::clone(&repaint))?;
     Ok((Thumbs::new(pipeline, results, folder, repaint), cache_root))
+}
+
+/// The `large_canvas_edge_cap_px` setting. The registry clamps it on read; a
+/// failed read logs and gives the default.
+fn edge_cap_px(db: &Database) -> u32 {
+    match Settings::new(db).get(SettingKey::LargeCanvasEdgeCapPx) {
+        Ok(SettingValue::Int(cap)) => u32::try_from(cap).unwrap_or(FULL_EDGE_CAP),
+        Ok(_) => FULL_EDGE_CAP,
+        Err(error) => {
+            tracing::warn!("cannot read the full-tier edge cap: {error}");
+            FULL_EDGE_CAP
+        }
+    }
 }
 
 /// The `cache_size_cap_gb` setting. A failed read logs and gives the default.

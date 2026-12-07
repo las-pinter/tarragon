@@ -46,7 +46,10 @@ impl App {
         let start = open.path.parent().map(Path::to_path_buf);
         let name = export_name(&open.path);
         if ask_save_dialog(ctx, Purpose::CanvasExport, start, name) {
-            self.canvas_export_pending = Some(Pending { scene });
+            self.canvas_export_pending = Some(Pending {
+                scene,
+                edge_cap: self.thumbs.edge_cap(),
+            });
         }
     }
 
@@ -55,12 +58,13 @@ impl App {
         let Some(pending) = self.canvas_export_pending.take() else {
             return;
         };
+        let Pending { scene, edge_cap } = pending;
         let (tx, rx) = mpsc::channel();
         let worker_ctx = ctx.clone();
         let spawned = thread::Builder::new()
             .name("tarragon-canvas-export".into())
             .spawn(move || {
-                let answer = super::render::export(&pending.scene, &worker_ctx, &destination);
+                let answer = super::render::export(&scene, &worker_ctx, &destination, edge_cap);
                 // The app may be gone by now; a lost answer is fine.
                 let _ = tx.send(answer);
             });

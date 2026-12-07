@@ -792,8 +792,13 @@ three groups take the page's look: their labels sit above the fields in sentence
 number and choice fields go two to a row, and the on and off settings are toggles. Each group
 opens with a line on what it does and when a change applies; these lines replace the old
 footnote. Colour changes apply at the next folder open. The cache size cap and the cache
-folder apply at the next start. Cache format, tile grid size, PSD workers, and large canvas
-threshold are saved and no code reads them yet, and their group lines say so. The neutral
+folder apply at the next start. The full-resolution edge cap is a whole number of pixels,
+1024 to 16384, and applies at once to new PSD renders, cache writes, and PSD canvas export
+decodes; the cache full tier caps every format. A lower cap can make a layered PSD with no
+usable merged image fail to render when its canvas is over the cap; the
+compositor does not downscale. Cache format, tile grid
+size, and PSD workers are saved and no code reads them yet, and their group lines say so.
+The neutral
 saturation threshold is the page's slider, from 0 to 1 in steps of 0.01, and the arrow keys
 move it while it has the focus. The other numbers are text fields. The registry clamps them
 on save. While one does not parse, Save stays off, and the field label and the group name in

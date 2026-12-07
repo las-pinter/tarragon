@@ -166,6 +166,9 @@ impl Scene {
 /// The export planned before the save dialog opened.
 pub(crate) struct Pending {
     scene: Scene,
+    /// The full-tier edge cap when the plan was made, for the files the
+    /// export decodes through the renderer.
+    edge_cap: u32,
 }
 
 /// The running export's answer.

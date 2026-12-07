@@ -159,8 +159,8 @@ The large PSB is built at CI time and is not committed.
 - **Size:** about 3.9 MB. Build time is roughly 21 s on a development
   machine.
 
-The 9000 px edge is larger than the 8192 px full-tier cap and larger than the
-20 MP large-canvas threshold. CI exercises both limits with this file.
+The 9000 px edge is larger than the default 8192 px full-tier edge cap, so CI
+exercises the stepped merged read with this file.
 
 CI runs `build_large_psb.sh` in the cross-platform `--release` build and test
 matrix.

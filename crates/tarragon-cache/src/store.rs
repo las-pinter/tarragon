@@ -2,8 +2,9 @@
 //!
 //! The path is `<root>/<tier>/<folder>_<uuid>/<source_name>.<ext>`, with the
 //! lowercase tiers `320`, `1024`, and `full`. The `full` tier uses the source
-//! size up to the 8192 px cap. The folder and source names are made portable
-//! first, so a Windows-illegal name gives the same path on every platform.
+//! size up to the configured cap, 8192 px by default. The folder and source
+//! names are made portable first, so a Windows-illegal name gives the same
+//! path on every platform.
 //!
 //! Image scaling and encoding live in the private `codec` module.
 //!
@@ -22,7 +23,8 @@
 //! present and non-empty.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use image::DynamicImage;
 use tarragon_core::tier::Tier;
@@ -33,7 +35,7 @@ use crate::names::portable;
 
 pub use crate::codec::{JPEG_QUALITY, TierFormat};
 
-/// The 8192 px render cap for the `full` tier.
+/// The default 8192 px render cap for the `full` tier.
 pub const FULL_EDGE_CAP: u32 = 8192;
 
 /// The name prefix of an in-flight temp file. A crash can leave one behind.
@@ -152,14 +154,40 @@ impl CacheEntry {
 #[derive(Debug, Clone)]
 pub struct CacheStore {
     root: PathBuf,
+    full_edge_cap: Arc<AtomicU32>,
 }
 
 impl CacheStore {
-    /// Create a store for `root`. The directories are created on the first
-    /// write.
+    /// Create a store for `root` with the default full-tier cap. The
+    /// directories are created on the first write.
     #[must_use]
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            full_edge_cap: Arc::new(AtomicU32::new(FULL_EDGE_CAP)),
+        }
+    }
+
+    /// Share `cap` as the full-tier longest edge. A caller keeps a clone, so a
+    /// later change reaches the store's next write.
+    #[must_use]
+    pub fn with_edge_cap(mut self, cap: Arc<AtomicU32>) -> Self {
+        self.full_edge_cap = cap;
+        self
+    }
+
+    /// Share the store's live full-tier cap. A holder writes to it to change
+    /// the cap of the next write.
+    #[must_use]
+    pub fn edge_cap_handle(&self) -> Arc<AtomicU32> {
+        Arc::clone(&self.full_edge_cap)
+    }
+
+    /// The full-tier longest edge the store writes. A stored cap of zero is
+    /// treated as one.
+    #[must_use]
+    pub fn edge_cap(&self) -> u32 {
+        self.full_edge_cap.load(Ordering::Relaxed).max(1)
     }
 
     /// Return the cache root.
@@ -278,8 +306,10 @@ impl CacheStore {
     /// paths and treat a missing or empty file as a cache miss.
     ///
     /// Each tier is scaled to its own longest edge and is never upscaled.
-    /// The `full` tier is capped at [`FULL_EDGE_CAP`]. Every file is written
-    /// through a temp file and an atomic rename. The `format=1` marker is
+    /// The `full` tier is capped at the store's live edge cap, 8192 px by
+    /// default; [`CacheStore::write_all_with_cap`]
+    /// takes another cap. Every file is written through a temp file and an atomic
+    /// rename. The `format=1` marker is
     /// ensured in each tier directory. When the source changed format since
     /// an earlier write, the same-name files of the other extension are
     /// removed after the new set is in place.
@@ -301,10 +331,28 @@ impl CacheStore {
         uuid: &str,
         file_name: &str,
     ) -> Result<CacheEntry, CacheError> {
+        self.write_all_with_cap(source, folder, uuid, file_name, self.edge_cap())
+    }
+
+    /// [`CacheStore::write_all`] with `full_edge_cap` as the `full` tier's
+    /// longest edge. A cap of zero is treated as one.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`CacheStore::write_all`].
+    pub fn write_all_with_cap(
+        &self,
+        source: &DynamicImage,
+        folder: &str,
+        uuid: &str,
+        file_name: &str,
+        full_edge_cap: u32,
+    ) -> Result<CacheEntry, CacheError> {
+        let full_edge_cap = full_edge_cap.max(1);
         let format = TierFormat::for_source(source);
         let entry = self.entry(folder, uuid, file_name, format)?;
         for tier in Tier::ALL {
-            let edge = tier.max_edge().unwrap_or(FULL_EDGE_CAP);
+            let edge = tier.max_edge().unwrap_or(full_edge_cap);
             let fitted = fit_to_edge(source, edge);
             self.ensure_marker(tier)?;
             write_atomic(&fitted, format, entry.path(tier))?;

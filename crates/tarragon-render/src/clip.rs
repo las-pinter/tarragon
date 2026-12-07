@@ -24,7 +24,7 @@ use tarragon_core::error::RenderError;
 use self::record::{Value, column_index, parse_record};
 use self::sqlite::{Database, DbError};
 use crate::limits::{MAX_DECODE_ALLOC_BYTES, MAX_DOCUMENT_EDGE, decode_with_limits};
-use crate::renderer::RenderedImage;
+use crate::renderer::{RenderOptions, RenderedImage};
 
 /// The SQLite header magic that marks the embedded database.
 const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
@@ -55,6 +55,19 @@ const PREVIEW_COLUMN: &str = "ImageData";
 /// [`RenderError::Decode`] when the file holds no SQLite database, no preview
 /// row, no PNG, or a PNG that does not decode.
 pub fn render_clip_image(path: &Path) -> Result<RenderedImage, RenderError> {
+    render_clip_image_with(path, &RenderOptions::default())
+}
+
+/// [`render_clip_image`] with the registry options. The CLIP renderer has
+/// nothing to tune, so it ignores them.
+///
+/// # Errors
+///
+/// Returns the errors of [`render_clip_image`].
+pub fn render_clip_image_with(
+    path: &Path,
+    _options: &RenderOptions,
+) -> Result<RenderedImage, RenderError> {
     let mut file = std::fs::File::open(path).map_err(|source| RenderError::Io {
         path: path.to_path_buf(),
         source,

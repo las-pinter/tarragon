@@ -4,11 +4,11 @@
 //! asks it for square tiles and copies each tile into one RGBA image.
 //!
 //! The tile edge comes from the document, which sizes it so the tile plus the
-//! effect padding stays inside the memory budget and the full-tier edge. The
-//! compositor pads each tile by the reach of its effects, so a shadow or a
-//! glow that crosses a tile edge is cut by neither tile. The padding holds only
-//! while the tile edge plus the padding fits the full-tier edge, which is why
-//! the edge must come from the document.
+//! effect padding stays inside the memory budget and the configured edge cap.
+//! The compositor pads each tile by the reach of its effects, so a shadow or a
+//! glow that crosses a tile edge is cut by neither tile. The padding holds
+//! while the tile edge plus the padding fits the cap; a tile that covers the
+//! whole canvas needs none. That is why the edge must come from the document.
 
 use image::RgbaImage;
 use tarragon_psd::{ParseOptions, PsdDocument, PsdError, Viewport};

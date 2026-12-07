@@ -232,10 +232,10 @@ fn read_header(reader: &mut Reader) -> Result<PsdHeader, PsdError> {
 }
 
 /// The full-tier size of a file: its size with the long edge capped at
-/// [`crate::limits::FULL_TIER_MAX_EDGE`], keeping the aspect.
+/// `edge_cap`, keeping the aspect.
 #[must_use]
-pub fn capped_dimensions(header: &PsdHeader) -> (u32, u32) {
-    full_tier_size(header.width, header.height)
+pub fn capped_dimensions(header: &PsdHeader, edge_cap: u32) -> (u32, u32) {
+    full_tier_size(header.width, header.height, edge_cap)
 }
 
 #[cfg(test)]

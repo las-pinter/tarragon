@@ -16,9 +16,27 @@ use tarragon_core::error::RenderError;
 /// texture upload.
 pub type RenderedImage = DynamicImage;
 
+/// What a renderer may tune.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenderOptions {
+    /// The most pixels on the longest edge of the result. Only the PSD
+    /// renderer honors it today; the other formats keep their own limits, and
+    /// the cache tiers cap their results.
+    pub edge_cap: u32,
+}
+
+impl Default for RenderOptions {
+    fn default() -> Self {
+        Self {
+            edge_cap: tarragon_psd::FULL_TIER_MAX_EDGE,
+        }
+    }
+}
+
 /// A renderer: read `path` and return an oriented image, or a typed error.
 ///
-/// The signature is small on purpose. A caller that needs a smaller size
-/// scales the full-resolution result; the cache store owns the tier scaling.
-/// The renderer never resizes, so there is one resize path.
-pub type Renderer = fn(&Path) -> Result<RenderedImage, RenderError>;
+/// The signature is small on purpose. The cache store owns the tier scaling,
+/// and `edge_cap` carries the caller's longest-edge limit to the formats that
+/// honor one. A renderer that cannot honor the cap ignores it and returns the
+/// size its format gives.
+pub type Renderer = fn(&Path, &RenderOptions) -> Result<RenderedImage, RenderError>;

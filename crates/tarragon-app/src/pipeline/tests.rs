@@ -950,6 +950,7 @@ fn a_panicking_extraction_still_gives_the_thumbnail() {
 }
 
 mod canvas;
+mod cap;
 mod counters;
 mod drain;
 mod failure_log;

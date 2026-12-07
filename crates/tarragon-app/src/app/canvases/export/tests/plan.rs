@@ -265,7 +265,10 @@ fn the_export_thread_writes_a_png() {
     let destination = rig.dir.0.join("board.png");
     let ctx = text_context();
     let scene = rig.app.export_scene(1.0).expect("the plan builds");
-    rig.app.canvas_export_pending = Some(crate::app::canvases::export::Pending { scene });
+    rig.app.canvas_export_pending = Some(crate::app::canvases::export::Pending {
+        scene,
+        edge_cap: 8192,
+    });
     rig.app.start_canvas_export(&ctx, destination.clone());
 
     let start = Instant::now();

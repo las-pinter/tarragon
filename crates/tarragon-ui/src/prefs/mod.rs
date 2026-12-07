@@ -31,8 +31,8 @@ pub struct PrefsValues {
     pub max_psd_workers: u32,
     /// How many images the Preview panel shows for a multi-selection.
     pub max_multi_preview: u32,
-    /// The canvas size, in megapixels, above which a file counts as large.
-    pub large_canvas_mp: f32,
+    /// The most pixels on the longest edge of a full-tier render.
+    pub large_canvas_edge_cap_px: u32,
     /// The tile grid size, such as `3x3`.
     pub tile_grid: String,
     /// Whether the dominant colors of an image are computed.

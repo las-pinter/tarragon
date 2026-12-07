@@ -26,10 +26,10 @@ use std::path::Path;
 
 use image::{DynamicImage, RgbaImage};
 use tarragon_core::error::RenderError;
-use tarragon_psd::{FULL_TIER_MAX_EDGE, ParseOptions, PsdDocument, PsdError, PsdFile, Viewport};
+use tarragon_psd::{ParseOptions, PsdDocument, PsdError, PsdFile, Viewport};
 
 use crate::psd_tiles::composite_tiled;
-use crate::renderer::RenderedImage;
+use crate::renderer::{RenderOptions, RenderedImage};
 
 /// The target for the transient memory of one merged read band, in bytes.
 ///
@@ -43,21 +43,40 @@ const BAND_PIXEL_FIXED_BYTES: u64 = 16 + 4;
 /// Render a `.psd` or `.psb` file to a `DynamicImage`.
 ///
 /// The renderer uses the merged image when it is usable and the layer
-/// compositor otherwise. The image has at most 8192 pixels per edge. The cache
-/// store owns the tier scaling. This entry uses the default 120 s deadline and
-/// no cancel flag; [`render_psd_with`] takes explicit options.
+/// compositor otherwise. The image has at most the options' edge cap (8192 by
+/// default) per edge. The cache store owns the tier scaling. This entry uses
+/// the default 120 s deadline, no cancel flag, and the default cap;
+/// [`render_psd_with`] takes explicit options.
 ///
 /// # Errors
 ///
 /// Returns [`RenderError::Io`] when the file cannot be read. Returns
 /// [`RenderError::Decode`] when the file is malformed, uses an unsupported
 /// color mode, or its layers cannot be composited. Returns
-/// [`RenderError::TooLarge`] when the canvas is over 8192 pixels and the file
+/// [`RenderError::TooLarge`] when the canvas is over the edge cap and the file
 /// has no usable merged image. Returns [`RenderError::Timeout`] when the
 /// deadline passes. This entry never returns [`RenderError::Cancelled`],
 /// because it sets no cancel flag.
 pub fn render_psd_image(path: &Path) -> Result<RenderedImage, RenderError> {
-    render_psd_with(path, &ParseOptions::default())
+    render_psd_with_edge_cap(path, &RenderOptions::default())
+}
+
+/// Render a `.psd` or `.psb` file with the registry options.
+///
+/// The edge cap comes from `options`; this entry keeps the default 120 s
+/// deadline and no cancel flag. [`render_psd_with`] takes full parse options.
+///
+/// # Errors
+///
+/// Returns the errors of [`render_psd_image`].
+pub fn render_psd_with_edge_cap(
+    path: &Path,
+    options: &RenderOptions,
+) -> Result<RenderedImage, RenderError> {
+    render_psd_with(
+        path,
+        &ParseOptions::default().with_edge_cap(options.edge_cap),
+    )
 }
 
 /// Render a `.psd` or `.psb` file with explicit deadline and cancel options.
@@ -93,13 +112,14 @@ fn render_document(
     }
     let header = document.file().header;
     let edge = header.width.max(header.height);
-    if edge > FULL_TIER_MAX_EDGE {
+    let edge_cap = options.edge_cap.max(1);
+    if edge > edge_cap {
         return Err(PsdError::CapExceeded {
             edge,
-            cap: FULL_TIER_MAX_EDGE,
+            cap: edge_cap,
         });
     }
-    let tile = document.suggested_tile_edge()?;
+    let tile = document.suggested_tile_edge(edge_cap)?;
     let image = composite_tiled(document, tile, options)?;
     Ok(DynamicImage::ImageRgba8(image))
 }
@@ -134,9 +154,10 @@ pub(crate) fn merged_is_usable(file: &PsdFile) -> bool {
         })
 }
 
-/// The smallest step that fits both canvas edges in the full-tier edge.
-pub(crate) fn merged_step(width: u32, height: u32) -> u32 {
-    width.max(height).div_ceil(FULL_TIER_MAX_EDGE).max(1)
+/// The smallest step that fits both canvas edges in `edge_cap`. A cap of zero
+/// is treated as one.
+pub(crate) fn merged_step(width: u32, height: u32, edge_cap: u32) -> u32 {
+    width.max(height).div_ceil(edge_cap.max(1)).max(1)
 }
 
 /// Read the merged image, stepped when the canvas is over the cap.
@@ -155,7 +176,7 @@ fn merged_image(
         return Ok(None);
     }
     let header = file.header;
-    let step = merged_step(header.width, header.height);
+    let step = merged_step(header.width, header.height, options.edge_cap);
     let out_width = header.width.div_ceil(step);
     let out_height = header.height.div_ceil(step);
     let row_bytes = out_width as usize * 4;
@@ -210,7 +231,7 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
 
-    use tarragon_psd::{Deadline, ParseOptions, PsdDocument, PsdError};
+    use tarragon_psd::{Deadline, FULL_TIER_MAX_EDGE, ParseOptions, PsdDocument, PsdError};
 
     use crate::psd::{merged_image, merged_is_usable, merged_step, render_document};
     use crate::psd_builder::{DocumentSpec, LayerSpec, build_psd, rle_merged_section};
@@ -232,12 +253,56 @@ mod tests {
 
     #[test]
     fn the_step_is_the_smallest_that_fits_both_edges() {
-        assert_eq!(merged_step(100, 100), 1);
-        assert_eq!(merged_step(8192, 8192), 1);
-        assert_eq!(merged_step(8193, 10), 2);
-        assert_eq!(merged_step(10, 16_384), 2);
-        assert_eq!(merged_step(16_385, 10), 3);
-        assert_eq!(merged_step(300_000, 1), 37);
+        assert_eq!(merged_step(100, 100, FULL_TIER_MAX_EDGE), 1);
+        assert_eq!(merged_step(8192, 8192, FULL_TIER_MAX_EDGE), 1);
+        assert_eq!(merged_step(8193, 10, FULL_TIER_MAX_EDGE), 2);
+        assert_eq!(merged_step(10, 16_384, FULL_TIER_MAX_EDGE), 2);
+        assert_eq!(merged_step(16_385, 10, FULL_TIER_MAX_EDGE), 3);
+        assert_eq!(merged_step(300_000, 1, FULL_TIER_MAX_EDGE), 37);
+        // A lower cap keeps fewer pixels.
+        assert_eq!(merged_step(4000, 2000, 2048), 2);
+        // A zero cap is one, not a division by zero.
+        assert_eq!(merged_step(4000, 2000, 0), 4000);
+    }
+
+    #[test]
+    fn a_lowered_edge_cap_steps_the_merged_image() {
+        let document = gray_document(41, 29);
+        let lowered = ParseOptions::none().with_edge_cap(20);
+        let image = render_document(&document, &lowered, u64::MAX).expect("renders");
+        assert!(
+            image.width() <= 20 && image.height() <= 20,
+            "the lowered cap gave {} by {}",
+            image.width(),
+            image.height()
+        );
+        let whole = render_document(&document, &ParseOptions::none(), u64::MAX).expect("renders");
+        assert_eq!((whole.width(), whole.height()), (41, 29));
+    }
+
+    #[test]
+    fn a_lowered_edge_cap_refuses_a_compositor_canvas_above_it() {
+        // An empty merged section makes the file take the compositor path.
+        let mut spec = DocumentSpec::new(8, 8, 8, 3);
+        spec.layers.push(LayerSpec::opaque((0, 0, 8, 8), [1, 2, 3]));
+        spec.merged_section = Some(Vec::new());
+        let dir = std::env::temp_dir().join(format!(
+            "tarragon-psd-cap-{}",
+            tarragon_core::testing::run_tag()
+        ));
+        std::fs::create_dir_all(&dir).expect("folder");
+        let path = dir.join("a.psd");
+        std::fs::write(&path, build_psd(&spec)).expect("write");
+        let document = PsdDocument::open_lenient(&path, &ParseOptions::none()).expect("opens");
+        let lowered = ParseOptions::none().with_edge_cap(4);
+        let refused = render_document(&document, &lowered, u64::MAX);
+        assert!(
+            matches!(refused, Err(PsdError::CapExceeded { edge: 8, cap: 4 })),
+            "{refused:?}"
+        );
+        let image = render_document(&document, &ParseOptions::none(), u64::MAX).expect("renders");
+        assert_eq!((image.width(), image.height()), (8, 8));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

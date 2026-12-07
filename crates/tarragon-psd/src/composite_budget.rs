@@ -15,7 +15,7 @@ use crate::error::PsdError;
 use crate::layer_tree::{LayerNode, build_tree, effects_load, group_depth};
 use crate::limits::{
     COMPOSITE_BASE_BYTES_PER_PIXEL, EFFECT_PAINT_BYTES_PER_PIXEL, EFFECTS_BYTES_PER_PIXEL,
-    FULL_TIER_MAX_EDGE, GROUP_BYTES_PER_PIXEL_LEVEL, MAX_COMPOSITE_BYTES,
+    GROUP_BYTES_PER_PIXEL_LEVEL, MAX_COMPOSITE_BYTES,
 };
 
 /// The memory model of one document.
@@ -110,11 +110,22 @@ impl TileBudget {
     /// The largest square tile edge that fits the budget, or 1 when even a
     /// one pixel tile does not.
     ///
-    /// The edge keeps room for the padding inside [`FULL_TIER_MAX_EDGE`].
-    pub(crate) fn suggested_edge(&self) -> u32 {
+    /// The whole canvas wins when it fits both `edge_cap` and the budget,
+    /// because a whole-canvas tile needs no padding. Otherwise the edge keeps
+    /// room for the padding inside `edge_cap`.
+    pub(crate) fn suggested_edge(&self, edge_cap: u32) -> u32 {
+        let cap = u64::from(edge_cap).max(1);
+        let canvas_edge = self.canvas.0.max(self.canvas.1).max(1);
+        // Without this, a large effect reach and a small cap subtract the
+        // padding down to one pixel, and every tile rereads the padded canvas.
+        if u64::from(canvas_edge) <= cap
+            && self.estimate(self.canvas.0, self.canvas.1) <= MAX_COMPOSITE_BYTES
+        {
+            return canvas_edge;
+        }
         let padding = 2 * self.padding;
-        let cap = u64::from(FULL_TIER_MAX_EDGE).saturating_sub(padding).max(1);
-        let canvas = u64::from(self.canvas.0.max(self.canvas.1)).max(1);
+        let cap = cap.saturating_sub(padding).max(1);
+        let canvas = u64::from(canvas_edge);
         let (mut low, mut high) = (1u64, cap.min(canvas));
         while low < high {
             let mid = (low + high).div_ceil(2);
@@ -167,16 +178,16 @@ impl PsdDocument {
     /// The largest square tile edge that `composite_region` accepts.
     ///
     /// The edge counts the padding of a group with effects and stays inside
-    /// the 8192 px cap with that padding. The result is 1 when even a one
-    /// pixel tile is over the budget, and `composite_region` then returns
+    /// `edge_cap` with that padding. The result is 1 when even a one pixel
+    /// tile is over the budget, and `composite_region` then returns
     /// [`PsdError::OverBudget`].
     ///
     /// # Errors
     ///
     /// Returns [`PsdError::GroupsTooDeep`] when the groups nest deeper than the
     /// compositor accepts.
-    pub fn suggested_tile_edge(&self) -> Result<u32, PsdError> {
-        Ok(self.tile_budget()?.suggested_edge())
+    pub fn suggested_tile_edge(&self, edge_cap: u32) -> Result<u32, PsdError> {
+        Ok(self.tile_budget()?.suggested_edge(edge_cap))
     }
 }
 
@@ -205,7 +216,7 @@ mod tests {
     fn the_suggested_edge_fits_and_one_more_does_not() {
         for depth in [0, 3, 32] {
             let budget = plain(depth, (8192, 8192));
-            let edge = budget.suggested_edge();
+            let edge = budget.suggested_edge(FULL_TIER_MAX_EDGE);
             assert!(budget.estimate(edge, edge) <= MAX_COMPOSITE_BYTES);
             if edge < 8192 {
                 assert!(budget.estimate(edge + 1, edge + 1) > MAX_COMPOSITE_BYTES);
@@ -223,8 +234,8 @@ mod tests {
             canvas: (8192, 8192),
         };
         assert_eq!(padded.estimate(100, 100), 1124 * 1124 * (216 + 160 + 16));
-        let edge = padded.suggested_edge();
-        assert!(edge < plain(3, (8192, 8192)).suggested_edge());
+        let edge = padded.suggested_edge(FULL_TIER_MAX_EDGE);
+        assert!(edge < plain(3, (8192, 8192)).suggested_edge(FULL_TIER_MAX_EDGE));
         assert!(padded.estimate(edge, edge) <= MAX_COMPOSITE_BYTES);
         assert!(padded.estimate(edge + 1, edge + 1) > MAX_COMPOSITE_BYTES);
     }
@@ -255,11 +266,11 @@ mod tests {
         let large = nested(8192);
         assert_eq!(large.estimate(100, 100), 2148 * 2148 * (80 + 56 + 160 + 16));
         // Two levels of padding leave no room at this canvas size.
-        assert_eq!(large.suggested_edge(), 1);
+        assert_eq!(large.suggested_edge(FULL_TIER_MAX_EDGE), 1);
         // A smaller canvas bounds the padding, so the whole canvas fits.
         let small = nested(1800);
         assert_eq!(small.estimate(100, 100), 1800 * 1800 * 312);
-        let edge = small.suggested_edge();
+        let edge = small.suggested_edge(FULL_TIER_MAX_EDGE);
         assert_eq!(edge, 1800);
         assert!(small.estimate(edge, edge) <= MAX_COMPOSITE_BYTES);
     }
@@ -273,7 +284,10 @@ mod tests {
             paints: 1,
             canvas: (8192, 8192),
         };
-        let (none, one) = (at(0).suggested_edge(), at(1).suggested_edge());
+        let (none, one) = (
+            at(0).suggested_edge(FULL_TIER_MAX_EDGE),
+            at(1).suggested_edge(FULL_TIER_MAX_EDGE),
+        );
         assert!(one < none);
         assert!(one + 2 * 512 <= FULL_TIER_MAX_EDGE);
         assert!(at(1).estimate(one, one) <= MAX_COMPOSITE_BYTES);
@@ -290,7 +304,7 @@ mod tests {
                 paints: 6,
                 canvas: (1000, 1000),
             };
-            let edge = budget.suggested_edge();
+            let edge = budget.suggested_edge(FULL_TIER_MAX_EDGE);
             assert!(budget.estimate(edge, edge) <= MAX_COMPOSITE_BYTES);
         }
     }
@@ -319,8 +333,8 @@ mod tests {
         // Two nested 17 px margins instead of two 512 px caps.
         let small = with(34);
         let capped = with(1024);
-        assert_eq!(capped.suggested_edge(), 1);
-        let edge = small.suggested_edge();
+        assert_eq!(capped.suggested_edge(FULL_TIER_MAX_EDGE), 1);
+        let edge = small.suggested_edge(FULL_TIER_MAX_EDGE);
         assert!(
             edge > 1000,
             "a small reach must allow a usable tile: {edge}"
@@ -339,6 +353,28 @@ mod tests {
             paints: 1,
             canvas: (8192, 8192),
         };
-        assert_eq!(deep.suggested_edge(), 1);
+        assert_eq!(deep.suggested_edge(FULL_TIER_MAX_EDGE), 1);
+    }
+
+    #[test]
+    fn a_small_cap_with_a_large_reach_keeps_the_whole_canvas_as_one_tile() {
+        // A 1024 px cap leaves no room for a padded tile at a 512 px reach.
+        // The whole canvas needs no padding and fits the budget, so it is one
+        // tile instead of a million one-pixel tiles.
+        let padded = TileBudget {
+            depth: 1,
+            levels: 1,
+            padding: 512,
+            paints: 1,
+            canvas: (1024, 1024),
+        };
+        assert!(padded.estimate(1024, 1024) <= MAX_COMPOSITE_BYTES);
+        assert_eq!(padded.suggested_edge(1024), 1024);
+        // At the default cap the padded search still applies.
+        let large = TileBudget {
+            canvas: (8192, 8192),
+            ..padded
+        };
+        assert!(large.suggested_edge(FULL_TIER_MAX_EDGE) < 8192);
     }
 }

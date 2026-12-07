@@ -223,6 +223,23 @@ fn the_full_tier_respects_the_8192_px_cap() {
 }
 
 #[test]
+fn a_lowered_cap_caps_the_full_tier_and_keeps_the_smaller_tiers() {
+    let temp = TempDir::new("cap-lowered");
+    let store = CacheStore::new(temp.path());
+    let entry = store
+        .write_all_with_cap(&source(4000, 2000), "gallery", "abcd1234", "art.jpg", 2048)
+        .expect("write the tiers");
+
+    assert_eq!(
+        decoded_size(&entry.full),
+        (2048, 1024),
+        "the aspect is kept"
+    );
+    assert_eq!(longest(decoded_size(&entry.thumb320)), 320);
+    assert_eq!(longest(decoded_size(&entry.preview1024)), 1024);
+}
+
+#[test]
 fn write_leaves_no_temp_file_and_the_tier_file_is_present() {
     let temp = TempDir::new("atomic");
     let store = CacheStore::new(temp.path());

@@ -12,7 +12,7 @@ fn values() -> PrefsValues {
     PrefsValues {
         max_psd_workers: 3,
         max_multi_preview: 9,
-        large_canvas_mp: 20.0,
+        large_canvas_edge_cap_px: 8192,
         tile_grid: "3x3".to_owned(),
         color_tag_enabled: true,
         palette_size: 8,
@@ -151,12 +151,12 @@ fn a_whole_number_field_rejects_a_sign_and_a_fraction() {
 fn a_float_field_rejects_infinity_and_nan_and_accepts_a_sign() {
     for text in ["inf", "NaN"] {
         let mut draft = Draft::new(values());
-        draft.numbers[CANVAS] = text.to_owned();
+        draft.numbers[SHARE] = text.to_owned();
         assert!(draft.parse().is_none(), "{text:?}");
     }
     let mut draft = Draft::new(values());
-    draft.numbers[CANVAS] = "-1.5".to_owned();
-    assert_eq!(draft.parse().map(|v| v.large_canvas_mp), Some(-1.5));
+    draft.numbers[SHARE] = "-1.5".to_owned();
+    assert_eq!(draft.parse().map(|v| v.min_share), Some(-1.5));
 }
 
 #[test]

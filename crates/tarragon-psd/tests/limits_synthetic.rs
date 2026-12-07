@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::{DocumentSpec, LayerSpec, build_psd, crop_rgba8, push_u16, stitched_rgba8};
 use tarragon_psd::limits::{MAX_GROUP_DEPTH, MAX_HEADER_CHANNELS, MAX_LAYER_CHANNELS};
-use tarragon_psd::{ParseOptions, PsdDocument, PsdError, Viewport};
+use tarragon_psd::{FULL_TIER_MAX_EDGE, ParseOptions, PsdDocument, PsdError, Viewport};
 
 /// The stack size of the worker thread that must survive hostile input.
 const SMALL_STACK: usize = 256 * 1024;
@@ -117,7 +117,9 @@ fn a_refused_canvas_composites_in_tiles_of_the_suggested_size() {
         panic!("one tile over the budget must be refused");
     };
     assert_eq!(document.max_tile_pixels().expect("tree"), max_tile_pixels);
-    let edge = document.suggested_tile_edge().expect("tree");
+    let edge = document
+        .suggested_tile_edge(FULL_TIER_MAX_EDGE)
+        .expect("tree");
     assert!(u64::from(edge) * u64::from(edge) <= max_tile_pixels);
     assert!(edge < width, "the suggestion splits the canvas");
     let tiled = stitched_rgba8(&document, width, height, edge);

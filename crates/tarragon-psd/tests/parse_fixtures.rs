@@ -422,8 +422,8 @@ fn an_unsupported_color_mode_is_a_typed_error() {
 #[test]
 fn the_full_tier_cap_is_enforced() {
     // The cap clamps the full-tier target.
-    assert_eq!(full_tier_size(9000, 9000), (8192, 8192));
-    assert_eq!(full_tier_size(100, 50), (100, 50));
+    assert_eq!(full_tier_size(9000, 9000, FULL_TIER_MAX_EDGE), (8192, 8192));
+    assert_eq!(full_tier_size(100, 50, FULL_TIER_MAX_EDGE), (100, 50));
 
     let document = PsdDocument::open(&fixture("rgb_8bit.psd")).expect("open the fixture");
     let error = document

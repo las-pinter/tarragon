@@ -6,7 +6,7 @@ use tarragon_db::settings::Settings;
 use tarragon_ui::prefs::{PrefsEvent, PrefsValues};
 use tarragon_ui::shell::MenuEvent;
 
-use super::{App, max_multi_preview};
+use super::{App, edge_cap_px, max_multi_preview};
 use crate::picker::Purpose;
 use crate::{colorflag, prefs, sidebar, tags};
 
@@ -79,8 +79,9 @@ impl App {
         }
         self.debug = values.debug;
         self.control.set_debug(values.debug);
-        // The registry may clamp the number, so the stored one counts.
+        // The registry may clamp the numbers, so the stored ones count.
         self.max_multi_preview = max_multi_preview(&self.db);
+        self.thumbs.set_edge_cap(edge_cap_px(&self.db));
         self.shell
             .preview_mut()
             .set_max_multi_preview(self.max_multi_preview);

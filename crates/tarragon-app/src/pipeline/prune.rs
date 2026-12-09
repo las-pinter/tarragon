@@ -9,8 +9,13 @@ use tarragon_db::Database;
 use tarragon_db::repository::Thumbnail;
 
 /// Delete the `thumbnails` row and the cache files of each stored row of
-/// `folder` whose path is not in `files`. It returns the number of rows
-/// deleted.
+/// `folder` whose path is not in `files` and is gone from the disk. It returns
+/// the number of rows deleted.
+///
+/// A path is gone only when `symlink_metadata` reports it not found. A name
+/// the scan dropped because `stat` failed keeps its row: a link into a drive
+/// that is not mounted, or a file the user cannot read, looks the same as one
+/// that is offline.
 ///
 /// It sees stored rows only. The database folder match is case-sensitive, so
 /// `rows` holds rows of this folder only. A row still counts only when its
@@ -42,6 +47,7 @@ pub(super) fn prune_missing(
         .iter()
         .filter(|(path, _)| Path::new(path.as_str()).parent() == Some(folder))
         .filter(|(path, _)| !present.contains(*path))
+        .filter(|(path, _)| is_gone(Path::new(path.as_str())))
         .collect();
     if stale.is_empty() {
         return 0;
@@ -73,6 +79,15 @@ pub(super) fn prune_missing(
         tracing::info!("removed {pruned} thumbnail rows of files that left the folder");
     }
     pruned
+}
+
+/// Whether `path` is not on the disk at all. A dangling link is still on the
+/// disk, and any error other than not found keeps the path.
+fn is_gone(path: &Path) -> bool {
+    matches!(
+        std::fs::symlink_metadata(path),
+        Err(error) if error.kind() == ErrorKind::NotFound
+    )
 }
 
 /// Remove one cache file when it resolves inside `canonical_root`. A missing

@@ -38,7 +38,9 @@ pub(super) enum Message {
 /// the open removed. While the source is still there the row is stored: the
 /// render already wrote its cache files, and without a row eviction could
 /// never find them. Any failed lookup counts as gone, so a source on an
-/// unreadable or offline drive keeps no late row, as before.
+/// unreadable or offline drive keeps no late row, as before. Colors of a gone
+/// source are dropped whatever their generation, so a rename during the
+/// render leaves no tag on the old path.
 ///
 /// Each pass stores its whole batch in one transaction. After a pass that
 /// stored data, `epoch` goes up by one and `repaint` runs. A failed pass is
@@ -118,6 +120,11 @@ fn add(batch: &mut WriteBatch, acks: &mut Vec<Sender<()>>, current: u64, message
         }
         Message::Row { row, .. } => batch.rows.push(row),
         Message::Touch(path) => batch.touched.push(path),
+        // A rename or delete during the render leaves the old path with no
+        // file; tags stored there would never be pruned.
+        Message::Colors { path, .. } if std::fs::metadata(&path).is_err() => {
+            tracing::debug!("dropped the colors of a gone file: {path}");
+        }
         Message::Colors { path, names } => batch.colors.push((path, names)),
         Message::Flush(ack) => acks.push(ack),
     }

@@ -768,13 +768,22 @@ fn a_colors_message_replaces_the_auto_color_tags_of_a_path() {
     let dir = TempDir::new();
     let db = open_db(&dir, true);
     let rig = WriterRig::new(&db);
-    rig.colors("/a/one.png", &["red"]);
+    // The writer stores colors only for a file that exists.
+    let one = present_file(&dir, "one.png");
+    rig.colors(&one, &["red"]);
     rig.flush();
-    assert_eq!(color_names(&db, "/a/one.png"), ["red"]);
+    assert_eq!(color_names(&db, &one), ["red"]);
 
-    rig.colors("/a/one.png", &["blue"]);
+    rig.colors(&one, &["blue"]);
     rig.flush();
-    assert_eq!(color_names(&db, "/a/one.png"), ["blue"]);
+    assert_eq!(color_names(&db, &one), ["blue"]);
+}
+
+/// Write an empty file `name` in a sub folder of `dir`; return its key.
+fn present_file(dir: &TempDir, name: &str) -> String {
+    let path = dir.sub("a").join(name);
+    std::fs::write(&path, b"png").expect("write the file");
+    path_text(&path)
 }
 
 #[test]
@@ -807,7 +816,7 @@ fn the_repaint_runs_once_per_pass_that_stored_data() {
     assert_eq!(rig.repaints(), 1);
     assert_eq!(rig.epoch(), 1);
 
-    rig.colors("/a/one.png", &["red"]);
+    rig.colors(&present_file(&dir, "one.png"), &["red"]);
     rig.flush();
     assert_eq!(rig.repaints(), 2);
     assert_eq!(rig.epoch(), 2);
@@ -822,16 +831,18 @@ fn a_failed_colors_message_does_not_stop_the_writer() {
     // Without the schema every statement fails.
     let db = open_db(&dir, false);
     let rig = WriterRig::new(&db);
-    rig.colors("/a/one.png", &["red"]);
-    rig.colors("/a/two.png", &["blue"]);
+    let one = present_file(&dir, "one.png");
+    let two = present_file(&dir, "two.png");
+    rig.colors(&one, &["red"]);
+    rig.colors(&two, &["blue"]);
     rig.flush();
     assert_eq!(rig.epoch(), 0, "nothing was stored");
     assert_eq!(rig.repaints(), 0);
 
     db.initialize().expect("initialize the db");
-    rig.colors("/a/two.png", &["blue"]);
+    rig.colors(&two, &["blue"]);
     rig.flush();
-    assert_eq!(color_names(&db, "/a/two.png"), ["blue"]);
+    assert_eq!(color_names(&db, &two), ["blue"]);
     assert_eq!(rig.epoch(), 1);
 }
 

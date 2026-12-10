@@ -89,8 +89,11 @@ fn rows(count: usize) -> Vec<Message> {
 fn one_pass_makes_one_store_call() {
     let mut messages = rows(10);
     messages.extend((0..5).map(|index| Message::Touch(format!("/pics/{index}"))));
-    messages.extend((0..4).map(|index| Message::Colors {
-        path: format!("/pics/{index}"),
+    // Colors are stored only for a file that exists; the test binary does.
+    let present =
+        tarragon_core::path_key::path_key(&std::env::current_exe().expect("the test binary"));
+    messages.extend((0..4).map(|_| Message::Colors {
+        path: present.clone(),
         names: vec!["red".to_owned()],
     }));
     let calls = RefCell::new(Vec::new());
@@ -257,4 +260,34 @@ fn a_row_of_an_old_generation_whose_source_exists_is_stored() {
     let calls = calls.borrow();
     assert_eq!(calls.len(), 1, "the late row is stored");
     assert_eq!(calls[0].rows[0].path, key);
+}
+
+/// A color message for a file that is gone, such as the old name after a
+/// rename, stores nothing, so no tag is left on a path no file has.
+#[test]
+fn colors_of_a_gone_file_are_dropped_and_of_a_present_file_stored() {
+    let source = std::env::temp_dir().join(format!(
+        "tarragon-writer-colors-{}.png",
+        tarragon_core::testing::run_tag()
+    ));
+    std::fs::write(&source, b"png").expect("write the source");
+    let present = tarragon_core::path_key::path_key(&source);
+    let calls = RefCell::new(Vec::new());
+    let colors = |path: &str| Message::Colors {
+        path: path.to_owned(),
+        names: vec!["red".to_owned()],
+    };
+
+    drive(
+        vec![colors("/renamed/away.png"), colors(&present)],
+        &recorder(&calls, true),
+    );
+    let _ = std::fs::remove_file(&source);
+
+    let calls = calls.borrow();
+    let stored: Vec<&str> = calls
+        .iter()
+        .flat_map(|batch| batch.colors.iter().map(|(path, _)| path.as_str()))
+        .collect();
+    assert_eq!(stored, [present.as_str()]);
 }

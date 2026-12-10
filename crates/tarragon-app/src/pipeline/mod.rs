@@ -150,6 +150,9 @@ pub struct Counters {
     pub found: AtomicU64,
     /// The bytes of the running purge.
     pub purge: PurgeProgress,
+    /// The sources whose tier files a worker wrote to the cache. A change
+    /// means the cache grew, so a size-cap eviction may be due.
+    pub cache_writes: AtomicU64,
 }
 
 /// The receiving end for the UI. It never returns a stale result.
@@ -267,6 +270,7 @@ impl Pipeline {
         let writer_epoch = Arc::clone(&store_epoch);
         let writer_repaint = Arc::clone(&repaint);
         let writer_generation = Arc::clone(&generation);
+        let counters: Arc<Counters> = Arc::default();
 
         let mut pipeline = Self {
             db: Arc::clone(&db),
@@ -280,7 +284,7 @@ impl Pipeline {
             rows: Some(row_tx.clone()),
             workers: Vec::new(),
             writer: None,
-            counters: Arc::default(),
+            counters: Arc::clone(&counters),
             edge_cap: config.cache.edge_cap_handle(),
         };
         // A failed spawn drops `pipeline`, which stops the threads so far.
@@ -308,6 +312,7 @@ impl Pipeline {
             rows: row_tx,
             repaint,
             extract,
+            counters,
         });
         // A thread does not inherit a scoped subscriber, so the workers get
         // the one of the caller. It is the global one in the app.
@@ -513,6 +518,13 @@ impl Pipeline {
     #[must_use]
     pub fn counters(&self) -> Arc<Counters> {
         Arc::clone(&self.counters)
+    }
+
+    /// True when no render waits or runs, so the cache grows no more until a
+    /// new request.
+    #[must_use]
+    pub fn is_quiet(&self) -> bool {
+        self.queue.is_quiet()
     }
 
     /// Drop every queued job and wait until no worker is rendering.

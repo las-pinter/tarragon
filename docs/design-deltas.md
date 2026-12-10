@@ -791,8 +791,12 @@ settings in one transaction. The chosen group stays chosen until the app quits. 
 three groups take the page's look: their labels sit above the fields in sentence case, the
 number and choice fields go two to a row, and the on and off settings are toggles. Each group
 opens with a line on what it does and when a change applies; these lines replace the old
-footnote. Colour changes apply at the next folder open. The cache size cap and the cache
-folder apply at the next start. The full-resolution edge cap is a whole number of pixels,
+footnote. Colour changes apply at the next folder open. The cache size cap applies at
+once: a lower cap evicts the least recently used sources as soon as no render runs, and the
+cap is kept during a session by an eviction after renders write new cache files. A pass
+walks the whole cache folder and holds the pipeline, so on a large cache a folder opened
+right after it waits for it. A cap of zero turns the cap off and runs no pass. The cache
+folder applies at the next start. The full-resolution edge cap is a whole number of pixels,
 1024 to 16384, and applies at once to new PSD renders, cache writes, and PSD canvas export
 decodes; the cache full tier caps every format. A lower cap can make a layered PSD with no
 usable merged image fail to render when its canvas is over the cap; the

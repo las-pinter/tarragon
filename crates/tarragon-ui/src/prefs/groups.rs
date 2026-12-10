@@ -42,9 +42,9 @@ pub(super) const fn description(group: Group) -> &'static str {
              apply at the next folder open."
         }
         Group::Cache => {
-            "Where rendered thumbnails and previews are kept. The cache folder \
-             and the size cap apply at the next start. The cache format is \
-             saved, but nothing reads it yet."
+            "Where rendered thumbnails and previews are kept. The size cap \
+             applies at once. The cache folder applies at the next start. The \
+             cache format is saved, but nothing reads it yet."
         }
         Group::Debug => "Write debug messages to the log. The change applies at once.",
     }

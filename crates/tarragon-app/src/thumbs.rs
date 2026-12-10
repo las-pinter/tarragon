@@ -139,6 +139,11 @@ pub struct Thumbs {
     canvas_results: Vec<CanvasResult>,
     /// The full-tier edge cap, shared with the cache and the renderer.
     edge_cap: Arc<AtomicU32>,
+    /// The cache size cap in GiB that a session eviction keeps to.
+    cap_gb: i64,
+    /// The cache write count at the last eviction. A higher count, or none
+    /// after the cap changed, makes an eviction due once the pipeline is quiet.
+    evicted_at: Option<u64>,
 }
 
 impl Thumbs {
@@ -174,6 +179,8 @@ impl Thumbs {
             repaint,
             canvas_keys: HashSet::new(),
             canvas_results: Vec::new(),
+            cap_gb: 0,
+            evicted_at: Some(0),
         }
     }
 
@@ -194,6 +201,7 @@ impl Thumbs {
     pub fn before_draw(&mut self, ctx: &Context, gallery: &mut Gallery) {
         self.finish_open(gallery);
         self.finish_work();
+        self.queue_eviction();
         // Work goes before a waiting open, so the open sees the cache as work left it.
         self.start_work();
         if matches!(self.slot, Slot::Idle(_)) {
@@ -568,6 +576,8 @@ pub(crate) fn color_image(image: &RgbaImage) -> ColorImage {
 }
 
 mod canvas;
+#[cfg(test)]
+mod evict_tests;
 mod exit;
 mod handoff;
 #[cfg(test)]

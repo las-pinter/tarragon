@@ -17,7 +17,7 @@ use tarragon_render::color::{ColorTagConfig, ColorTags};
 use super::job::{ErrorKind, Job, ThumbError, ThumbResult};
 use super::queue::JobQueue;
 use super::writer::Message;
-use super::{Failures, RenderFn, Repaint, Retried};
+use super::{Counters, Failures, RenderFn, Repaint, Retried};
 use crate::colortags;
 
 /// How long a full channel is waited on before the checks run again.
@@ -35,6 +35,7 @@ pub(super) struct Shared {
     pub(super) rows: Sender<Message>,
     pub(super) repaint: Repaint,
     pub(super) extract: ColorFn,
+    pub(super) counters: Arc<Counters>,
 }
 
 /// The color extraction function. Tests swap it to force a panic.
@@ -226,6 +227,9 @@ fn process(shared: &Shared, job: &Job) -> Result<Rendered, ThumbError> {
         .write_all_with_cap(&image, &job.folder, &job.uuid, name, edge_cap)
     {
         Ok(entry) => {
+            // Counted even when the row is later dropped as stale: the files
+            // stay on disk and count toward the size cap.
+            shared.counters.cache_writes.fetch_add(1, Ordering::Relaxed);
             // The row goes first, so a received result means a queued row.
             let _ = shared.rows.send(Message::Row {
                 generation: job.generation,

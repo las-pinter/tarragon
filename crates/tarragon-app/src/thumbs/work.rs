@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use crossbeam_channel::TryRecvError;
 use tarragon_cache::purge::PurgeOutcome;
@@ -26,6 +27,9 @@ pub enum Work {
     /// The upkeep at start: remove leftover temp files, then evict the least
     /// recently used sources down to the size cap.
     Upkeep,
+    /// Evict down to the size cap during a session, after the renders of a
+    /// folder stored new rows or after the cap changed.
+    Evict,
     /// Delete the cache files of chosen sources and render them again.
     Regenerate,
     /// Render failed files again. It reads their size and time first, which
@@ -52,6 +56,8 @@ pub(super) enum Queued {
     Purge { data_root: PathBuf },
     /// Run the upkeep at start and evict down to `cap_gb` GiB.
     Upkeep { cap_gb: i64 },
+    /// Evict down to `cap_gb` GiB during a session.
+    Evict { cap_gb: i64 },
     /// Render these files again.
     Regenerate { keys: HashSet<PathBuf> },
     /// Render these failed files again.
@@ -64,6 +70,7 @@ impl Queued {
         match self {
             Self::Purge { .. } => Work::Purge,
             Self::Upkeep { .. } => Work::Upkeep,
+            Self::Evict { .. } => Work::Evict,
             Self::Regenerate { .. } => Work::Regenerate,
             Self::Retry { .. } => Work::Retry,
         }
@@ -92,6 +99,15 @@ impl Queued {
                     .map(WorkOutcome::Evicted)
                     .map_err(|error| error.to_string())
             }
+            Self::Evict { cap_gb } => {
+                // The rows of the last renders must be committed, or their
+                // files would count toward the cap with no row to evict them.
+                pipeline.flush();
+                let cache = CacheStore::new(pipeline.cache_root().to_path_buf());
+                maintenance::evict(pipeline.database(), &cache, *cap_gb)
+                    .map(WorkOutcome::Evicted)
+                    .map_err(|error| error.to_string())
+            }
             Self::Regenerate { keys } => Ok(WorkOutcome::Regenerated(pipeline.regenerate(keys))),
             Self::Retry { keys } => Ok(WorkOutcome::Retried(pipeline.retry(keys))),
         }
@@ -113,8 +129,53 @@ impl Thumbs {
     /// Ask for the upkeep at start, which evicts down to `cap_gb` GiB. It
     /// waits like [`Self::purge`].
     pub fn upkeep_at_start(&mut self, cap_gb: i64) {
+        self.cap_gb = cap_gb;
+        self.evicted_at = Some(self.counters.cache_writes.load(Ordering::Relaxed));
         self.queued = Some(Queued::Upkeep { cap_gb });
         (self.repaint)();
+    }
+
+    /// Take a new size cap. A changed cap evicts at once when no other work
+    /// waits, and otherwise at the next quiet moment.
+    pub fn set_cache_cap(&mut self, cap_gb: i64) {
+        if cap_gb == self.cap_gb {
+            return;
+        }
+        self.cap_gb = cap_gb;
+        self.evicted_at = None;
+        (self.repaint)();
+    }
+
+    /// Queue an eviction when one is due and the pipeline is quiet: idle, no
+    /// open or work waits, and no render waits or runs. One is due after the
+    /// cap changed, or once a worker wrote new cache files since the last
+    /// eviction. A cache hit writes nothing, so scrolling alone starts none.
+    ///
+    /// It never replaces a waiting request, and it waits while a finished
+    /// answer is untaken, so a purge or regenerate keeps its place and result.
+    pub(super) fn queue_eviction(&mut self) {
+        let Slot::Idle(pipeline) = &self.slot else {
+            return;
+        };
+        let writes = self.counters.cache_writes.load(Ordering::Relaxed);
+        // With the cap off a pass would only flush and walk for nothing.
+        if self.cap_gb <= 0 {
+            self.evicted_at = Some(writes);
+            return;
+        }
+        let due = self.evicted_at != Some(writes);
+        let quiet = self.pending.is_none()
+            && self.library != Library::Wanted
+            && self.queued.is_none()
+            && self.finished.is_none()
+            && pipeline.is_quiet();
+        if !due || !quiet {
+            return;
+        }
+        self.evicted_at = Some(writes);
+        self.queued = Some(Queued::Evict {
+            cap_gb: self.cap_gb,
+        });
     }
 
     /// Ask to render `keys` again. It waits for an idle pipeline like
@@ -248,6 +309,13 @@ impl Thumbs {
             if let Err(error) = result {
                 tracing::warn!("cannot retry the failed files: {error}");
             }
+            return;
+        }
+        // Nobody asks for the answer of a session eviction either. A failed
+        // pass is already logged by `Queued::run`, a panic by the crash hook,
+        // and a lost thread by `finish_work`. The next cache write or cap
+        // change tries again, and an open renders what an eviction removed.
+        if work == Work::Evict {
             return;
         }
         self.finished = Some((work, result));

@@ -82,6 +82,7 @@ impl App {
         // The registry may clamp the numbers, so the stored ones count.
         self.max_multi_preview = max_multi_preview(&self.db);
         self.thumbs.set_edge_cap(edge_cap_px(&self.db));
+        self.thumbs.set_cache_cap(super::cache_cap_gb(&self.db));
         self.shell
             .preview_mut()
             .set_max_multi_preview(self.max_multi_preview);

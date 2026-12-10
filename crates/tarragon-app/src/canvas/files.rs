@@ -54,9 +54,13 @@ pub(super) fn target_in(folder: &Path, name: &str) -> Result<PathBuf, StoreError
 }
 
 /// Copy `from` to `to` through a temp file, so a kill leaves no half copy.
+/// A file at `to` is never replaced: the copy then fails with
+/// `AlreadyExists` and leaves no temp file.
 pub(super) fn copy_atomic(from: &Path, to: &Path) -> std::io::Result<()> {
     let temp = temp_path(to);
-    let result = std::fs::copy(from, &temp).and_then(|_| std::fs::rename(&temp, to));
+    let result = std::fs::copy(from, &temp).and_then(|_| {
+        crate::fileops::move_without_replace(&temp, to).map_err(|failed| failed.source)
+    });
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
     }

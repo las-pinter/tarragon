@@ -135,9 +135,38 @@ fn tier_files(
 }
 
 /// Move `from` to `to` and never replace a file at `to`.
+fn move_no_replace(from: &Path, to: &Path) -> Result<(), FileOpError> {
+    move_without_replace(from, to).map_err(|failed| {
+        if failed.source.kind() == io::ErrorKind::AlreadyExists {
+            FileNameError::Taken.into()
+        } else {
+            io_error(failed.action, &failed.path, failed.source)
+        }
+    })
+}
+
+/// A failed step of [`move_without_replace`].
+#[derive(Debug)]
+pub(crate) struct MoveFailed {
+    /// The step that failed: `link`, `remove`, or `rename`.
+    pub(crate) action: &'static str,
+    /// The path the step worked on.
+    pub(crate) path: PathBuf,
+    /// The error. `AlreadyExists` means a file is at the target.
+    pub(crate) source: io::Error,
+}
+
+/// Move `from` to `to` and never replace a file at `to`.
 ///
 /// A hard link fails when `to` exists, and it is atomic, so no file is lost.
-fn move_no_replace(from: &Path, to: &Path) -> Result<(), FileOpError> {
+/// Where hard links are unsupported or refused, the move checks the target
+/// and then renames, so a file that appears in between is replaced.
+pub(crate) fn move_without_replace(from: &Path, to: &Path) -> Result<(), MoveFailed> {
+    let failed = |action, path: &Path, source| MoveFailed {
+        action,
+        path: path.to_path_buf(),
+        source,
+    };
     match fs::hard_link(from, to) {
         Ok(()) => {
             if let Err(error) = fs::remove_file(from) {
@@ -145,12 +174,9 @@ fn move_no_replace(from: &Path, to: &Path) -> Result<(), FileOpError> {
                 if let Err(cleanup) = fs::remove_file(to) {
                     tracing::warn!("cannot remove the extra link {}: {cleanup}", to.display());
                 }
-                return Err(io_error("remove", from, error));
+                return Err(failed("remove", from, error));
             }
             Ok(())
-        }
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            Err(FileNameError::Taken.into())
         }
         Err(error)
             if matches!(
@@ -158,14 +184,12 @@ fn move_no_replace(from: &Path, to: &Path) -> Result<(), FileOpError> {
                 io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
             ) =>
         {
-            // Hard links are unsupported or refused here. A file that appears between
-            // the check and the rename would be replaced.
             if to.symlink_metadata().is_ok() {
-                return Err(FileNameError::Taken.into());
+                return Err(failed("link", to, io::ErrorKind::AlreadyExists.into()));
             }
-            fs::rename(from, to).map_err(|e| io_error("rename", from, e))
+            fs::rename(from, to).map_err(|error| failed("rename", from, error))
         }
-        Err(error) => Err(io_error("link", to, error)),
+        Err(error) => Err(failed("link", to, error)),
     }
 }
 

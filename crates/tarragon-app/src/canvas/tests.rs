@@ -10,7 +10,7 @@ use tarragon_core::path_key::path_key;
 use tarragon_core::testing::run_tag;
 use tarragon_db::Database;
 
-use super::files::sweep_temps;
+use super::files::{copy_atomic, sweep_temps};
 use super::{
     CANVAS_DIRNAME, CanvasStore, EXTERNAL_BACKUP_KEY, EXTERNAL_KEY, STALE_TEMP_AGE, StoreError,
     TrashOp,
@@ -458,4 +458,49 @@ fn the_sweep_leaves_other_files_alone() {
     assert!(canvas.is_file());
     assert!(notes.is_file());
     assert!(lookalike.is_file());
+}
+
+/// A file already at the copy target is never replaced, and the failed copy
+/// leaves no temp file behind.
+#[test]
+fn a_copy_never_replaces_a_file_at_its_target() {
+    let root = TempRoot::new();
+    let from = root.path.join("from.tcanvas");
+    let to = root.path.join("to.tcanvas");
+    std::fs::write(&from, b"new").expect("write the source");
+    std::fs::write(&to, b"kept").expect("write the target");
+
+    let error = copy_atomic(&from, &to).expect_err("the target is taken");
+
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(std::fs::read(&to).expect("read the target"), b"kept");
+    let leftovers = std::fs::read_dir(&root.path)
+        .expect("list the root")
+        .flatten()
+        .filter(|entry| is_temp_name(&entry.file_name().to_string_lossy()))
+        .count();
+    assert_eq!(leftovers, 0);
+}
+
+/// Creating a canvas over a file another program wrote keeps that file and
+/// leaves no temp file behind.
+#[test]
+fn create_keeps_a_file_already_at_the_name() {
+    let root = TempRoot::new();
+    let store = root.store();
+    let folder = root.path.join("canvases");
+    std::fs::create_dir_all(&folder).expect("create the folder");
+    let path = folder.join("Moodboard.tcanvas");
+    std::fs::write(&path, b"kept").expect("write the file");
+
+    let error = store.create("Moodboard").expect_err("the name is taken");
+
+    assert!(matches!(error, StoreError::NameTaken(_)));
+    assert_eq!(std::fs::read(&path).expect("read the file"), b"kept");
+    let leftovers = std::fs::read_dir(&folder)
+        .expect("list the root")
+        .flatten()
+        .filter(|entry| is_temp_name(&entry.file_name().to_string_lossy()))
+        .count();
+    assert_eq!(leftovers, 0);
 }

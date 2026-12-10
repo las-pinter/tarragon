@@ -56,8 +56,9 @@ inside it:
 The check runs in every build, debug included. The `TARRAGON_DB` variable
 overrides the database path only. An empty `TARRAGON_DB` counts as unset. The
 app creates the data root and `cache/` at start, unless `TARRAGON_DB` is set.
-Today only the database path is wired in; the cache and log paths
-are resolved for later use.
+The cache lives in the Cache folder setting when it names a folder, and
+otherwise in `cache/` beside the database. A non-empty `TARRAGON_DB` puts the
+log and the crash files beside the database file too.
 
 ## Vendored font
 
@@ -82,8 +83,9 @@ faces. When no CJK face is found, the app logs the warning
 `no system CJK font found; CJK file names may show as boxes`. The app skips a
 face that it cannot parse and logs the skipped names. A panic on the thread is
 caught and logged, and the app keeps Roboto. A kept face is read whole into
-memory. A Noto Sans CJK `.ttc` file costs about 20 MB. The app keeps one face
-for each file, so a .ttc file costs its size once. On Arch, a user can install
+memory, so a large CJK collection such as Noto Sans CJK costs its file size
+in memory. The app keeps one face for each file, so a .ttc file costs its size
+once. On Arch, a user can install
 `noto-fonts-cjk`.
 
 ## Quality gates
@@ -96,7 +98,7 @@ cargo nextest run
 cargo deny check
 ```
 
-CI runs all five. The pre-commit hooks run all but the doc build.
+CI runs all five, and so do the pre-commit hooks.
 
 ## Link mode
 
@@ -564,7 +566,7 @@ How it runs:
   COLD` and the cold rows fail.
 - App runs: each has a 300 s time limit, a new data folder, and the pin. The
   rows read the perf log that the app writes, never the screen. The two frame
-  runs take about 40 s each. Keep the window visible and do not touch the mouse.
+  runs take a while. Keep the window visible and do not touch the mouse.
   The p99 run is valid only with about 1000 or more live textures.
 - Wayland: the run must report a Wayland session, or the row fails. The
   XWayland run needs `DISPLAY`; without it the row is skipped.

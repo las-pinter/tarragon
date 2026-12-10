@@ -36,8 +36,8 @@ or in a narrow pane a thumbnail can be drawn larger than its 320 px tier.
 Before: `design/README.md` pointed to an archive of alternative designs and to
 a separate design-alternatives document, both outside the repository. The
 comment block in `design/mockups/theme.css` named the source files of the
-previous implementation. Two captions in `design/mockups/menubar.html` read
-"The Python File menu" and "The Python Settings menu".
+previous implementation. Two captions in `design/mockups/menubar.html` named
+that implementation in the File and Settings menu titles.
 
 After: the files name no source outside the repository. The palette values are
 unchanged. The captions read "The File menu" and "The Settings menu".
@@ -601,7 +601,7 @@ Before: the mockups do not say which files All images lists.
 
 After: All images shows the whole library, read from the `thumbnails` rows. It
 includes files that no longer exist on disk. They stay in the list until a
-later rescan step removes their rows. The Python application behaves the same.
+later rescan step removes their rows.
 
 Reason: the rows give the library without a scan of every folder. A scan of
 100,000 files would be slow.
@@ -1016,8 +1016,7 @@ needs its own text, and a button there would not help.
 
 ## Keyboard shortcuts
 
-Before: the mockup menu bar shows no shortcut text and no Quit item. The Python application
-had mnemonics only, such as `&File`.
+Before: the mockup menu bar shows no shortcut text and no Quit item.
 
 After: six shortcuts exist. The command key is Ctrl on Linux and Windows, and Cmd on macOS.
 A chord with an extra Shift or Alt does not act.

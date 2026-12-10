@@ -1137,8 +1137,13 @@ link.
 After: a "+ Link" button sits beside Export PNG in the Canvases top bar, and a
 right-click on an empty spot of the board opens a menu with Paste and "Add
 image link...". Both open an "Add image link" dialog with one field, prefilled
-when the clipboard holds an http or https link; "Add" stays off until the
-field holds one. The link lands at the clicked spot, or at the centre of the
+when the clipboard holds an https link; "Add" stays off until the field
+holds one. A plain http link is refused with its own line, "Plain http
+links are not supported", because the download would travel unencrypted. A
+download reaches only public hosts, on the link and on every redirect, and
+stops when the response is not an image. Behind a proxy that resolves host names itself (an `HTTPS_PROXY`
+setting), the proxy reaches the host, so the public-host check does not
+apply there. The link lands at the clicked spot, or at the centre of the
 view from the button. The button also shows with no canvas open, and a link
 then starts a canvas named "Canvas", as a dropped image does. Ctrl+V with no
 link on the clipboard leaves the line "The clipboard holds no image link"

@@ -4,7 +4,7 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
 
 use super::{CanvasEvent, CanvasView, draw, image_row, open_view, painted, press, text_rect};
-use crate::canvas::link::{ADD_LINK_TEXT, FIELD_ID, NOT_A_LINK, PASTE_TEXT};
+use crate::canvas::link::{ADD_LINK_TEXT, FIELD_ID, NOT_A_LINK, PASTE_TEXT, PLAIN_HTTP};
 
 /// The events of a secondary click at `at`.
 fn right_click(at: Pos2) -> Vec<Event> {
@@ -210,4 +210,24 @@ fn ctrl_v_on_the_board_asks_the_app_to_paste() {
     events.extend(paste());
     draw(&ctx, &mut view, events);
     assert_eq!(view.take_events(), []);
+}
+
+#[test]
+fn the_link_dialog_names_a_plain_http_link_as_the_reason() {
+    let ctx = crate::test_support::context();
+    let mut view = open_view();
+    view.open_link_dialog("http://example.com/a.png".to_owned(), None);
+    draw(&ctx, &mut view, Vec::new());
+    draw(&ctx, &mut view, Vec::new());
+
+    let shapes = draw(&ctx, &mut view, vec![press(Key::Enter, Modifiers::NONE)]);
+
+    let painted = painted(&shapes);
+    assert!(
+        painted.iter().any(|(text, _)| text == PLAIN_HTTP),
+        "no http reason shows"
+    );
+    assert!(!painted.iter().any(|(text, _)| text == NOT_A_LINK));
+    assert_eq!(view.take_events(), []);
+    assert!(view.dialog_open(), "the dialog closed on a refused link");
 }

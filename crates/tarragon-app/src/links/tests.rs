@@ -271,8 +271,8 @@ fn a_fourth_download_waits_while_three_run() {
 }
 
 #[test]
-fn the_https_client_reports_a_refused_connection_without_the_link() {
+fn the_https_client_reports_a_refused_link_without_the_token() {
     let error = super::fetch::fetch_https("https://127.0.0.1:9/secret.png?token=abc")
-        .expect_err("a closed port refuses the connection");
+        .expect_err("a local link is refused");
     assert!(!error.contains("token"), "{error}");
 }

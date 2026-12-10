@@ -141,7 +141,7 @@ pub enum CanvasEvent {
     },
     /// The user confirmed a link in the link dialog.
     AddLink {
-        /// The http(s) link.
+        /// The HTTPS link.
         url: String,
         /// The scene point the link goes to, or none for the visible centre.
         at: Option<[f32; 2]>,

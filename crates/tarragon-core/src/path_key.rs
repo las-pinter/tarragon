@@ -4,6 +4,14 @@
 //! separator and cannot be part of a file name, so it becomes `/`. On other
 //! systems a `\` is an ordinary file name character and stays, so `a\b.png`
 //! and `a/b.png` keep two keys.
+//!
+//! A path that is not valid Unicode is converted lossily, so two such names in
+//! one folder can share a key. This is an accepted limit: the renderer refuses
+//! a name that is not UTF-8, so such a file shows an error tile and stores no
+//! cache, and an exact key would need the database to store raw bytes.
+//!
+//! The key keeps a trailing separator. Folder paths reach it through the app's
+//! path normalization, which drops one, so `/a/b/` and `/a/b` share a key.
 
 use std::path::Path;
 

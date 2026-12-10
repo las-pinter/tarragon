@@ -41,7 +41,7 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
       - name: Test
-        run: cargo nextest run
+        run: cargo nextest run --profile ci
       # The system clipboard test is ignored by default on Linux, because a
       # shell display may be a user's screen. Here it runs alone on Xvfb.
       - name: Install Xvfb
@@ -96,7 +96,7 @@ jobs:
         with:
           tool: nextest
       - name: Test
-        run: cargo nextest run --workspace
+        run: cargo nextest run --workspace --profile ci
 
   psd-fixtures:
     name: Build the large PSB
@@ -149,7 +149,7 @@ jobs:
           tool: nextest
       # This run includes the golden tests. They read the committed PNG files.
       - name: Run the PSD tests
-        run: cargo nextest run -p tarragon-psd
+        run: cargo nextest run -p tarragon-psd --profile ci
       - name: Set up Python
         uses: actions/setup-python@v7
         with:

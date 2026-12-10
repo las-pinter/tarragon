@@ -32,8 +32,9 @@ cargo build --release
 
 The host release binary lands at `target/release/tarragon`.
 
-Windows and macOS run `cargo build --release` and `cargo nextest run`. Two
-workflows exist:
+Windows and macOS run `cargo build --release` and `cargo nextest run`. Every
+CI test step uses the `ci` nextest profile, so a run reports every failing
+test, not only the first. Two workflows exist:
 
 - `.github/workflows/rust.yml` runs the gates, the Windows and macOS builds,
   and the PSD jobs.

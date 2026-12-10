@@ -33,8 +33,12 @@ pub(super) enum Message {
 /// database, so this loop is the only writer. The UI thread reads under the
 /// same lock, so a pass must hold it for a short time only.
 ///
-/// A row of an older generation is dropped, so a render that outlives its
-/// open cannot bring back a row that the open removed.
+/// A row of an older generation is dropped when its source is no longer on
+/// the disk, so a render that outlives its open cannot bring back a row that
+/// the open removed. While the source is still there the row is stored: the
+/// render already wrote its cache files, and without a row eviction could
+/// never find them. Any failed lookup counts as gone, so a source on an
+/// unreadable or offline drive keeps no late row, as before.
 ///
 /// Each pass stores its whole batch in one transaction. After a pass that
 /// stored data, `epoch` goes up by one and `repaint` runs. A failed pass is
@@ -104,8 +108,13 @@ fn run_with(
 /// Put a message in the list for its kind.
 fn add(batch: &mut WriteBatch, acks: &mut Vec<Sender<()>>, current: u64, message: Message) {
     match message {
-        Message::Row { generation, row } if generation != current => {
-            tracing::debug!("dropped the row of an old render: {}", row.path);
+        Message::Row { generation, row }
+            if generation != current && std::fs::metadata(&row.path).is_err() =>
+        {
+            tracing::debug!(
+                "dropped the row of an old render of a gone file: {}",
+                row.path
+            );
         }
         Message::Row { row, .. } => batch.rows.push(row),
         Message::Touch(path) => batch.touched.push(path),

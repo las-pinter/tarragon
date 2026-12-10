@@ -7,7 +7,9 @@
 //! never touch the database: one writer thread stores the rows they make.
 //! Each open (folder or library) bumps a generation. A job from an older generation is
 //! skipped when a worker takes it, and the consumer drops an older result.
-//! A row from an older generation is dropped by the writer.
+//! A row from an older generation is dropped by the writer when its source is
+//! gone; while the source is there the row is stored, so its cache files keep
+//! an owner.
 //! A render that is already running is not stopped. `drain` drops the queued
 //! jobs and waits for the running ones to end.
 

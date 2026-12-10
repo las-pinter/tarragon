@@ -211,10 +211,10 @@ fn the_loop_goes_on_after_a_failed_pass() {
     assert_eq!(outcome.repaints, 1);
 }
 
-/// A row of an old generation is not stored, a current one is, and a flush
-/// after both still gets its ack.
+/// A row of an old generation whose source is gone is not stored, a current
+/// one is, and a flush after both still gets its ack.
 #[test]
-fn a_row_of_an_old_generation_is_dropped() {
+fn a_row_of_an_old_generation_whose_source_is_gone_is_dropped() {
     let (ack_tx, ack_rx) = unbounded();
     let calls = RefCell::new(Vec::new());
     let old = Message::Row {
@@ -232,4 +232,29 @@ fn a_row_of_an_old_generation_is_dropped() {
     let paths: Vec<&str> = calls[0].rows.iter().map(|row| row.path.as_str()).collect();
     assert_eq!(paths, ["/new"]);
     assert!(ack_rx.try_recv().is_ok());
+}
+
+/// A render that outlives its open wrote its cache files already. While the
+/// source is still there, its row is stored, so the files have an owner that
+/// eviction can find.
+#[test]
+fn a_row_of_an_old_generation_whose_source_exists_is_stored() {
+    let source = std::env::temp_dir().join(format!(
+        "tarragon-writer-late-{}.png",
+        tarragon_core::testing::run_tag()
+    ));
+    std::fs::write(&source, b"png").expect("write the source");
+    let key = tarragon_core::path_key::path_key(&source);
+    let calls = RefCell::new(Vec::new());
+    let late = Message::Row {
+        generation: CURRENT - 1,
+        row: row(&key),
+    };
+
+    drive(vec![late], &recorder(&calls, true));
+    let _ = std::fs::remove_file(&source);
+
+    let calls = calls.borrow();
+    assert_eq!(calls.len(), 1, "the late row is stored");
+    assert_eq!(calls[0].rows[0].path, key);
 }

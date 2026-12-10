@@ -16,7 +16,7 @@ const BYTES_PER_GIB: u64 = 1 << 30;
 /// What one eviction pass did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evicted {
-    /// The `thumbnails` rows deleted.
+    /// The `thumbnails` rows whose cache links were cleared.
     pub rows: usize,
     /// The total cache size in bytes after the pass.
     pub remaining_bytes: u64,
@@ -66,8 +66,9 @@ pub fn upkeep_at_start(
 
 /// Evict the least recently used sources until the cache fits `cap_gb` GiB.
 ///
-/// A cap of zero or less turns the cap off. The tier files and the
-/// `thumbnails` row of each evicted source are deleted.
+/// A cap of zero or less turns the cap off. The tier files of each evicted
+/// source are deleted and its `thumbnails` row loses its cache links. The row
+/// itself stays, because the library view lists sources from it.
 ///
 /// # Errors
 ///
@@ -78,9 +79,9 @@ pub fn evict(db: &Database, cache: &CacheStore, cap_gb: i64) -> Result<Evicted, 
 
 /// Evict the least recently used sources until the cache fits `cap_bytes`.
 ///
-/// A row without all three cache paths owns no files, so it is skipped and
-/// never deleted. A failed row delete is logged and not counted, because the
-/// files are gone and the render path rebuilds them for a leftover row.
+/// A row without all three cache paths owns no files, so it is skipped. A
+/// failed link clear is logged and not counted, because the files are gone
+/// and the render path rebuilds them for a row whose links point nowhere.
 ///
 /// # Errors
 ///
@@ -123,28 +124,25 @@ fn evict_bytes(
     }
     // One transaction for all rows: a large eviction would otherwise wait for
     // one commit per source before the first folder opens.
-    let paths: Vec<&str> = outcome
+    let paths: Vec<String> = outcome
         .evicted
         .iter()
-        .filter_map(|entry| row_of.get(entry.thumb320.as_path()).copied())
+        .filter_map(|entry| row_of.get(entry.thumb320.as_path()))
+        .map(|path| (*path).to_owned())
         .collect();
-    let deleted = if paths.is_empty() {
+    let cleared = db.clear_cache_links_for(&paths).unwrap_or_else(|error| {
+        tracing::warn!("cannot clear the cache links of evicted sources: {error}");
         0
-    } else {
-        db.delete_thumbnails(&paths).unwrap_or_else(|error| {
-            tracing::warn!("cannot delete the rows of evicted sources: {error}");
-            0
-        })
-    };
+    });
     if !outcome.evicted.is_empty() {
         tracing::info!(
-            "evicted {} cached sources, {deleted} rows, {} bytes remain",
+            "evicted {} cached sources, {cleared} rows, {} bytes remain",
             outcome.evicted.len(),
             outcome.remaining_bytes
         );
     }
     Ok(Evicted {
-        rows: deleted,
+        rows: cleared,
         remaining_bytes: outcome.remaining_bytes,
     })
 }

@@ -111,7 +111,7 @@ fn set(db: &Database, key: SettingKey, value: SettingValue) {
 }
 
 #[test]
-fn start_evicts_the_oldest_sources_with_their_rows() {
+fn start_evicts_the_files_of_the_oldest_sources_and_keeps_their_rows() {
     let dir = new_dir();
     let cache = dir.0.join("cache");
     prepare(&dir, |db| {
@@ -127,11 +127,16 @@ fn start_evicts_the_oldest_sources_with_their_rows() {
     for name in ["old", "mid"] {
         assert!(tier_paths(&cache, name).iter().all(|p| !p.exists()));
         let row = app.db.thumbnail(&format!("/pics/{name}.png"));
-        assert!(row.expect("read").is_none(), "{name} kept its row");
+        let row = row.expect("read").expect("an evicted source keeps its row");
+        assert_eq!(row.thumbnail_cache_path, None, "{name} kept a cache link");
     }
     assert!(tier_paths(&cache, "new").iter().all(|p| p.exists()));
     let row = app.db.thumbnail("/pics/new.png");
-    assert!(row.expect("read").is_some(), "new lost its row");
+    let row = row.expect("read").expect("new lost its row");
+    assert!(
+        row.thumbnail_cache_path.is_some(),
+        "new lost its cache link"
+    );
 }
 
 #[test]

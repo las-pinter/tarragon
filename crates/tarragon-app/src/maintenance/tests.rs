@@ -119,20 +119,30 @@ fn a_zero_cap_evicts_nothing() {
 }
 
 #[test]
-fn the_oldest_source_goes_first_with_its_row() {
+fn the_oldest_source_goes_first_and_keeps_its_row_without_cache_links() {
     let setup = setup();
     add_three(&setup);
     let done = evict_bytes(&setup.db, &setup.cache, 2 * SOURCE_BYTES).expect("evict");
     assert_eq!(done.rows, 1);
     assert_eq!(done.remaining_bytes, 2 * SOURCE_BYTES);
     assert!(none_exist(&setup, "old"));
-    assert!(setup.db.thumbnail("/pics/old.png").expect("read").is_none());
+    // The library view reads the row, so the source and its size stay listed.
+    let old = setup
+        .db
+        .thumbnail("/pics/old.png")
+        .expect("read")
+        .expect("the evicted source keeps its row");
+    assert_eq!((old.mtime, old.size), (1, 1));
+    assert_eq!(old.thumbnail_cache_path, None);
+    assert_eq!(old.preview_cache_path, None);
+    assert_eq!(old.full_cache_path, None);
     for name in ["mid", "new"] {
         assert!(all_exist(&setup, name), "{name} lost files");
         let row = setup.db.thumbnail(&format!("/pics/{name}.png"));
-        assert!(row.expect("read").is_some(), "{name} lost its row");
+        let row = row.expect("read").expect("a kept row");
+        assert!(row.thumbnail_cache_path.is_some(), "{name} lost its links");
     }
-    assert_eq!(setup.db.count_thumbnails().expect("count"), 2);
+    assert_eq!(setup.db.count_thumbnails().expect("count"), 3);
 }
 
 #[test]
@@ -178,10 +188,10 @@ fn a_cache_under_the_cap_keeps_everything() {
 }
 
 #[test]
-fn a_row_without_cache_paths_is_never_deleted() {
+fn a_row_without_cache_paths_is_never_evicted() {
     let setup = setup();
     add_three(&setup);
-    // The oldest row owns no files; it must not be evicted or deleted.
+    // The oldest row owns no files; it must not be evicted.
     setup
         .db
         .upsert_thumbnail(&ThumbnailWrite {
@@ -206,8 +216,8 @@ fn a_row_without_cache_paths_is_never_deleted() {
             .expect("read")
             .is_some()
     );
-    // The bare row and the newest source stay.
-    assert_eq!(setup.db.count_thumbnails().expect("count"), 2);
+    // Every row stays; only the newest source keeps its files.
+    assert_eq!(setup.db.count_thumbnails().expect("count"), 4);
     assert!(all_exist(&setup, "new"));
 }
 

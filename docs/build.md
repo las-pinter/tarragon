@@ -101,6 +101,20 @@ cargo deny check
 
 CI runs all five, and so do the pre-commit hooks.
 
+Three PSD tests compare against real Photoshop samples that are not in the
+repository: `adjustment_corpus`, `pattern_fill_corpus`, and
+`vector_mask_corpus` in `crates/tarragon-psd/tests`. They are ignored, so the
+gates list them as skipped. To run them, point `TARRAGON_PSD_CORPUS` at the
+folder of the samples:
+
+```sh
+TARRAGON_PSD_CORPUS=/path/to/samples cargo nextest run -p tarragon-psd \
+    --run-ignored only -E 'binary(/_corpus$/)'
+```
+
+Without the variable or a sample file they fail. Keep the filter: other
+ignored tests in the crate rewrite the committed fixtures.
+
 ## Link mode
 
 The Linux release binary links glibc. CI builds it with `cargo zigbuild` for

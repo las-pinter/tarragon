@@ -348,9 +348,14 @@ loads at run time (X11, Wayland, EGL, Vulkan) are not in this number.
 #### Release build
 
 `.github/workflows/release-linux.yml` builds the Linux, Windows, and macOS
-packages. It runs on a push to `main`, on a `v*` tag, and by hand. It has six
-jobs:
+packages. It runs on a push to `main`, on a `v*` tag, and by hand. It has
+seven jobs:
 
+- `notices` writes `THIRD-PARTY-LICENSES.html` with `cargo about` from
+  `about.toml` and `about.hbs`, for the crates of the Linux, Windows, and
+  macOS targets of `tarragon-app`, and uploads it for the three package jobs.
+  It fails when a crate's license is not accepted. The accepted list matches
+  the `deny.toml` allow list, and the template names the bundled Roboto font.
 - `build` runs in an `ubuntu:26.04` container. On a `v*` tag, and on a run by
   hand unless its `check_chart` input is off, it runs `cargo xtask attribution`
   before the build and fails when `assets/attribution.svg` differs from the
@@ -359,22 +364,24 @@ jobs:
   workflow artifact.
 - `windows` builds with the static C runtime, so the zip needs no Visual C++
   Redistributable. The binary is a Windows GUI program, so no console window
-  opens. The zip holds `tarragon.exe`, `README.md`, `LICENSE`, and an empty
-  `data/` folder for portable mode.
+  opens. The zip holds `tarragon.exe`, `README.md`, `LICENSE`,
+  `THIRD-PARTY-LICENSES.html`, and an empty `data/` folder for portable mode.
+  The Linux zip holds the same files with `tarragon` for the program.
 - `macos` builds `aarch64-apple-darwin` and `x86_64-apple-darwin`, joins them
   with `lipo`, and wraps the result in `Tarragon.app`. The app is signed ad
   hoc, because an arm64 binary does not start without a signature; it is not
-  notarized. The zip has no `data/` folder, so the app uses
-  `~/Library/Application Support/tarragon`.
+  notarized. `LICENSE` and `THIRD-PARTY-LICENSES.html` are in
+  `Tarragon.app/Contents/Resources`. The zip has no `data/` folder, so the
+  app uses `~/Library/Application Support/tarragon`.
 - `smoke` starts the unpacked Linux binary in `ubuntu:20.04` and `debian:11`.
 - `arch` (Arch Linux check) runs the unpacked Linux binary in
   `archlinux:latest`. It checks `--version` and `--help`. Then it installs the
   run-time packages with `pacman`, starts the window under Xvfb on a small
   folder, and checks that the app finds a system CJK font. The job gates the
   release.
-- `publish` runs only on a `v*` tag, after the other five jobs pass. It creates
-  a draft release with the three packages and their `.sha256` files. A
-  maintainer reviews the draft and publishes it by hand.
+- `publish` runs only on a `v*` tag, after the package and check jobs pass.
+  It creates a draft release with the three packages and their `.sha256`
+  files. A maintainer reviews the draft and publishes it by hand.
 
 The Linux package is the supported one. The Windows and macOS packages are
 previews and are not fully supported. Their asset names are

@@ -26,10 +26,40 @@ env:
   ZIGBUILD_VERSION: 0.24.0
   GLIBC_TARGET: x86_64-unknown-linux-gnu.2.31
   BINARY: target/x86_64-unknown-linux-gnu/release/tarragon
+  ABOUT_VERSION: 0.9.3
 
 jobs:
+  # One notice for every package: about.toml lists the Linux, Windows, and
+  # macOS targets, so the crates each platform links are all named.
+  notices:
+    name: Third-party licenses
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal
+      # The cache keeps ~/.cargo/bin, so cargo install skips a built binary.
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Install cargo-about
+        run: cargo install cargo-about --version "$ABOUT_VERSION" --locked --features cli
+      - name: Write the notice
+        run: |
+          mkdir -p notices
+          cargo about generate --locked --fail -m crates/tarragon-app/Cargo.toml \
+            about.hbs -o notices/THIRD-PARTY-LICENSES.html
+      - name: Upload the notice
+        uses: actions/upload-artifact@v7
+        with:
+          name: third-party-licenses
+          path: notices/THIRD-PARTY-LICENSES.html
+          if-no-files-found: error
+
   build:
     name: Build (glibc 2.31)
+    needs: notices
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
     timeout-minutes: 60
@@ -147,6 +177,11 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # The version comes from the step above, so it is read once.
       # A tag run must carry the version of the workspace.
+      - name: Download the license notice
+        uses: actions/download-artifact@v8
+        with:
+          name: third-party-licenses
+          path: notices
       - name: Package
         id: package
         env:
@@ -160,9 +195,9 @@ jobs:
           rm -rf dist
           mkdir -p "dist/$name/data"
           cp "$BINARY" "dist/$name/tarragon"
-          cp README.md LICENSE "dist/$name/"
+          cp README.md LICENSE notices/THIRD-PARTY-LICENSES.html "dist/$name/"
           chmod 755 "dist/$name/tarragon" "dist/$name/data"
-          chmod 644 "dist/$name/README.md" "dist/$name/LICENSE"
+          chmod 644 "dist/$name/README.md" "dist/$name/LICENSE" "dist/$name/THIRD-PARTY-LICENSES.html"
           (cd dist && zip -r -X "$name.zip" "$name")
           (cd dist && sha256sum "$name.zip" > "$name.zip.sha256")
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -173,7 +208,8 @@ jobs:
           ZIP_NAME: ${{ steps.package.outputs.zip_name }}
         run: |
           top=${ZIP_NAME%.zip}
-          expected=$(printf '%s\n' "$top/" "$top/tarragon" "$top/README.md" "$top/LICENSE" "$top/data/" | sort)
+          expected=$(printf '%s\n' "$top/" "$top/tarragon" "$top/README.md" "$top/LICENSE" \
+            "$top/THIRD-PARTY-LICENSES.html" "$top/data/" | sort)
           actual=$(unzip -Z1 "dist/$ZIP_NAME" | sort)
           if [ "$actual" != "$expected" ]; then
             echo "The zip holds the wrong entries:" >&2
@@ -193,6 +229,7 @@ jobs:
 
   windows:
     name: Build (Windows x86_64)
+    needs: notices
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -229,6 +266,11 @@ jobs:
             exit 1
           }
           Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version"
+      - name: Download the license notice
+        uses: actions/download-artifact@v8
+        with:
+          name: third-party-licenses
+          path: notices
       - name: Package
         id: package
         shell: pwsh
@@ -243,7 +285,7 @@ jobs:
           Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path "dist/$name/data" | Out-Null
           Copy-Item 'target\release\tarragon.exe' "dist/$name/tarragon.exe"
-          Copy-Item README.md, LICENSE "dist/$name/"
+          Copy-Item README.md, LICENSE, notices/THIRD-PARTY-LICENSES.html "dist/$name/"
           # bsdtar keeps the empty data folder; Compress-Archive drops it.
           Push-Location dist
           tar -a -c -f "$name.zip" "$name"
@@ -258,7 +300,8 @@ jobs:
         run: |
           $top = $env:ZIP_NAME -replace '\.zip$', ''
           $actual = (tar -tf "dist/$env:ZIP_NAME") -replace '\\', '/'
-          $expected = @("$top/", "$top/tarragon.exe", "$top/README.md", "$top/LICENSE", "$top/data/")
+          $expected = @("$top/", "$top/tarragon.exe", "$top/README.md", "$top/LICENSE",
+            "$top/THIRD-PARTY-LICENSES.html", "$top/data/")
           $missing = $expected | Where-Object { $actual -notcontains $_ }
           if ($missing) {
             Write-Error "The zip is missing: $($missing -join ', ')"
@@ -283,6 +326,7 @@ jobs:
 
   macos:
     name: Build (macOS universal)
+    needs: notices
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -325,6 +369,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Download the license notice
+        uses: actions/download-artifact@v8
+        with:
+          name: third-party-licenses
+          path: notices
       - name: Package
         id: package
         env:
@@ -337,9 +386,10 @@ jobs:
           name="tarragon-$version-macos-universal"
           app="dist/Tarragon.app"
           rm -rf dist
-          mkdir -p "$app/Contents/MacOS"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp target/tarragon-universal "$app/Contents/MacOS/tarragon"
           chmod 755 "$app/Contents/MacOS/tarragon"
+          cp LICENSE notices/THIRD-PARTY-LICENSES.html "$app/Contents/Resources/"
           cat > "$app/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -369,7 +419,9 @@ jobs:
           ZIP_NAME: ${{ steps.package.outputs.zip_name }}
         run: |
           entries=$(unzip -Z1 "dist/$ZIP_NAME")
-          for entry in 'Tarragon.app/Contents/MacOS/tarragon' 'Tarragon.app/Contents/Info.plist'; do
+          for entry in 'Tarragon.app/Contents/MacOS/tarragon' 'Tarragon.app/Contents/Info.plist' \
+            'Tarragon.app/Contents/Resources/LICENSE' \
+            'Tarragon.app/Contents/Resources/THIRD-PARTY-LICENSES.html'; do
             if ! printf '%s\n' "$entries" | grep -qxF "$entry"; then
               echo "The zip is missing $entry." >&2
               printf '%s\n' "$entries" >&2

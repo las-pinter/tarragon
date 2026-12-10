@@ -50,7 +50,8 @@ inside it. An empty `data/` counts. A plain file named `data` does not.
 Without the directory, the app uses the platform data folder, `tarragon`
 inside it:
 
-- Linux: `~/.local/share/tarragon`
+- Linux: `$XDG_DATA_HOME/tarragon` when `XDG_DATA_HOME` is set to an absolute
+  path, otherwise `~/.local/share/tarragon`
 - macOS: `~/Library/Application Support/tarragon`
 - Windows: `%APPDATA%\tarragon`
 

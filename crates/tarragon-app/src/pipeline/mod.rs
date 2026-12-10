@@ -372,6 +372,9 @@ impl Pipeline {
                 // The gallery paints the 320 image. A canvas request may have
                 // left a higher tier in the stored job.
                 tier: Tier::Thumb320,
+                // A reload serves what the first render stored, which a
+                // verified job already rendered from the live file.
+                verify_stamp: false,
                 ..job.clone()
             })
             .collect();
@@ -447,6 +450,8 @@ impl Pipeline {
             colors: None,
             needs_colors: false,
             tier,
+            // The stamp was just read from the file.
+            verify_stamp: false,
         };
         self.jobs.insert(path, job.clone());
         self.queue.request(vec![job]);

@@ -151,6 +151,8 @@ pub(super) fn library_jobs(
                 colors,
                 needs_colors,
                 tier: tarragon_core::tier::Tier::Thumb320,
+                // The stamp is the stored row's; the worker checks the file.
+                verify_stamp: true,
             })
         })
         .collect()

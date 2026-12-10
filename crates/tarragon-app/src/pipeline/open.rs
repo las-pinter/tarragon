@@ -122,6 +122,8 @@ impl Pipeline {
                     colors,
                     needs_colors,
                     tier: Tier::Thumb320,
+                    // The stamp comes from the scan that just ran.
+                    verify_stamp: false,
                 }
             })
             .collect();

@@ -269,6 +269,7 @@ mod tests {
             colors: None,
             needs_colors: false,
             tier: tarragon_core::tier::Tier::Thumb320,
+            verify_stamp: false,
         }
     }
 

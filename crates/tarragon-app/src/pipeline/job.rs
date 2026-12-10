@@ -110,6 +110,11 @@ pub(super) struct Job {
     /// The tier the requester wants decoded. The gallery asks for the 320 tier;
     /// a canvas asks for the tier its on-screen size needs.
     pub(super) tier: Tier,
+    /// True when `stamp` came from the stored row, not from a scan, so the
+    /// worker reads the file's size and mtime before it trusts the cache. The
+    /// library view sets it; an edited file then renders again. Every other
+    /// builder sets it to false, because its stamp was read from the file.
+    pub(super) verify_stamp: bool,
 }
 
 /// The paths whose job extracts colors because the file has none yet.

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{Change, FolderSetWatcher, collect};
+use super::{Change, FolderSetWatcher, Message, collect, debounce_loop};
 use crate::watch::DEBOUNCE;
 
 /// The longest a test waits for a debounced callback.
@@ -162,4 +162,61 @@ fn an_event_names_the_path_and_its_parent() {
         .map(PathBuf::from)
         .collect();
     assert_eq!(into, want);
+}
+
+#[test]
+fn a_steady_stream_still_calls_back_after_the_max_wait() {
+    let (sender, receiver) = std::sync::mpsc::channel::<Message>();
+    let calls = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&calls);
+    let thread = std::thread::spawn(move || {
+        debounce_loop(
+            &receiver,
+            move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+            },
+            Duration::from_millis(200),
+            Duration::from_millis(300),
+        );
+    });
+    // Messages arrive faster than the quiet window and never let it expire.
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(900) {
+        sender.send(Message::Paths(Vec::new())).expect("send");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let fired = calls.load(Ordering::SeqCst);
+    drop(sender);
+    thread.join().expect("join");
+    assert!(fired >= 1, "the max wait must force a callback mid-stream");
+}
+
+#[test]
+fn a_panicking_callback_does_not_end_the_thread() {
+    let (sender, receiver) = std::sync::mpsc::channel::<Message>();
+    let calls = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&calls);
+    let mut first = true;
+    let thread = std::thread::spawn(move || {
+        debounce_loop(
+            &receiver,
+            move |_| {
+                assert!(!std::mem::take(&mut first), "callback fault");
+                counted.fetch_add(1, Ordering::SeqCst);
+            },
+            Duration::from_millis(20),
+            Duration::from_millis(100),
+        );
+    });
+    sender
+        .send(Message::Paths(Vec::new()))
+        .expect("send the first burst");
+    std::thread::sleep(Duration::from_millis(150));
+    sender
+        .send(Message::Paths(Vec::new()))
+        .expect("send the second burst");
+    std::thread::sleep(Duration::from_millis(150));
+    drop(sender);
+    thread.join().expect("the thread must not have panicked");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }

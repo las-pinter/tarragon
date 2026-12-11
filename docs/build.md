@@ -305,13 +305,13 @@ prints PASS or FAIL against 120 s (exit code 1 on FAIL, 2 on a bad folder).
 
 6. Remove the corpus: `rm -r /var/tmp/tarragon-10k`.
 
-## GUI stack spike
+## Window stack
 
-The spike checked the window stack before the app shell was wired in. The code
-is the example `crates/tarragon-app/examples/stack_spike/`. `eframe` is a normal
-dependency of `tarragon-app`, because the app window uses it. `tarragon-ui`
-depends on `egui_dock`, so the app binary links it. `tarragon-app` also lists it
-as a dev-dependency for the spike.
+The app window uses `eframe`, a normal dependency of `tarragon-app`.
+`tarragon-ui` depends on `egui_dock`, so the app binary links it. The example
+`crates/tarragon-app/examples/stack_spike/` opens a window with the same stack
+and scrolls a grid of textures to measure frame time; `tarragon-app` lists `egui_dock` as a
+dev-dependency for it.
 
 The workspace pins `eframe =0.36.2` with default features off. The features
 are `glow`, `wgpu`, `x11`, and `wayland`. `default_fonts` stays off, and the
@@ -320,11 +320,10 @@ example picks the renderer at run time through `NativeOptions`.
 
 ### Renderer
 
-Decision: `wgpu` is the default renderer. `glow` is the fallback: the app
-tries it when `wgpu` fails to start. The spike example picks either one with
-`--renderer`.
+`wgpu` is the default renderer. `glow` is the fallback: the app tries it when
+`wgpu` fails to start. The example picks either one with `--renderer`.
 
-Rule: `wgpu` stays the default unless one of these is true on a frame-time run
+`wgpu` stays the default unless one of these is true on a frame-time run
 (see "Frame time"):
 
 - `wgpu` fails a limit (p99 of 33 ms or more, or a frame over 100 ms) and
@@ -348,8 +347,8 @@ Reasons to keep `glow`:
 
 Cost of keeping both: the combined build is larger than the `wgpu` build.
 
-The `accesskit` feature of eframe is off. The app must decide on it, because
-it adds screen reader support. This is an open item.
+The `accesskit` feature of eframe is off, so the app has no screen reader
+support.
 
 ### Dependency check
 

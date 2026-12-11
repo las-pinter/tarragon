@@ -100,7 +100,9 @@ cargo nextest run
 cargo deny check
 ```
 
-CI runs all five, and so do the pre-commit hooks.
+CI runs all five on Linux, and so do the pre-commit hooks. On Windows and
+macOS, CI runs clippy and the tests, because the Linux gates never compile
+the code for those systems.
 
 Three PSD tests compare against real Photoshop samples that are not in the
 repository: `adjustment_corpus`, `pattern_fill_corpus`, and

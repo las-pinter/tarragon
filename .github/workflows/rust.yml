@@ -89,6 +89,9 @@ jobs:
         run: rustup toolchain install --profile minimal
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+      # The Linux gates never compile the Windows and macOS code paths.
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
       # One process per test, as on Linux: a test that swaps the panic hook
       # cannot hide another test's failure, and tests share no in-process state.
       - name: Install cargo-nextest

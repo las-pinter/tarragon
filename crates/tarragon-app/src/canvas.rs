@@ -111,9 +111,9 @@ pub enum StoreError {
     Trash {
         /// The canvas path.
         path: PathBuf,
-        /// The cause.
+        /// The cause, boxed to keep the error small.
         #[source]
-        source: FileOpError,
+        source: Box<FileOpError>,
     },
 }
 
@@ -325,7 +325,7 @@ impl CanvasStore {
         if let Some((failed, source)) = failures.into_iter().next() {
             return Err(StoreError::Trash {
                 path: failed,
-                source,
+                source: Box::new(source),
             });
         }
         self.drop_from_list(path, "delete");

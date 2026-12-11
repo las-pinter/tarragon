@@ -49,6 +49,7 @@ impl Copied {
 
     /// Without device and inode numbers, the other checks stand alone.
     #[cfg(not(unix))]
+    #[expect(clippy::unused_self, reason = "the same signature as the Unix check")]
     fn same_file_id(&self, _metadata: &fs::Metadata) -> bool {
         true
     }

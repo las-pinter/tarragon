@@ -38,6 +38,7 @@ mod prefs;
 mod preview_feed;
 mod preview_loader;
 mod preview_source;
+#[cfg(target_os = "linux")]
 mod process;
 mod run;
 mod sidebar;

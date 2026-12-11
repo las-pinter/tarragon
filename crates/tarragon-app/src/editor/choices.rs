@@ -121,6 +121,10 @@ pub fn default_app_name(file: &Path) -> Result<Option<String>, TimedOut> {
 ///
 /// Never fails.
 #[cfg(not(target_os = "linux"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as the Linux lookup"
+)]
 pub fn default_app_name(_file: &Path) -> Result<Option<String>, TimedOut> {
     Ok(None)
 }

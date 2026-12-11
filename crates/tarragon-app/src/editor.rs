@@ -368,6 +368,9 @@ fn system_opener(file: &Path) -> Launch {
 pub mod choices;
 #[cfg(target_os = "linux")]
 mod desktop;
+// Only the Linux desktop entries are parsed; elsewhere the parser runs in
+// its tests alone. The Linux lint still catches dead code here.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod exec;
 mod many;
 mod plan;

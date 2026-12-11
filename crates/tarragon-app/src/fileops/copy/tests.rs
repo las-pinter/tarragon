@@ -271,6 +271,13 @@ fn is_unchanged_compares_the_time_below_one_second() {
     let whole = UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
     let saved = whole + std::time::Duration::from_millis(100);
     set_mtime(&copied.path, saved);
+    let kept = fs::metadata(&copied.path)
+        .and_then(|metadata| metadata.modified())
+        .expect("read the time");
+    if kept != saved {
+        eprintln!("skipped: the temp file system keeps whole seconds only");
+        return;
+    }
     copied.mtime = saved;
     assert!(copied.is_unchanged(), "the saved time matches");
 

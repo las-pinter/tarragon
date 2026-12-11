@@ -119,6 +119,34 @@ fn golden_scene() -> (Scene, Vec<Option<RgbaImage>>) {
     (scene, vec![Some(checker)])
 }
 
+/// Values worked out by hand from the scene, so a golden rewritten from a
+/// broken renderer still fails. The bounds start at board point (7, 7): the
+/// line reaches x 7 and the rectangle's stroke y 7. The arrow head is 10
+/// long, so the arrow reaches x 195; the line reaches y 133.
+#[test]
+fn the_golden_scene_has_hand_computed_pixels() {
+    let (scene, images) = golden_scene();
+    let image = compose_images(&scene, &images, &text_context());
+    assert_eq!(image.dimensions(), (188, 126));
+
+    // Board (150, 120) has no item: the bare board colour.
+    assert_eq!(image.get_pixel(143, 113).0, [0x16, 0x15, 0x1a, 255]);
+
+    // Board (90, 100) is inside the note, clear of its text and corners: the
+    // amber ink at alpha 40 over the board, (58, 49, 40).
+    let sticky = image.get_pixel(83, 93).0;
+    for (got, want) in sticky.iter().zip([58u8, 49, 40, 255]) {
+        assert!(got.abs_diff(want) <= 1, "sticky pixel {sticky:?}");
+    }
+
+    // The 8 by 6 checker fills board (8, 8) to (56, 40), 6 points a column:
+    // the first column is coral, the second blue.
+    let coral = image.get_pixel(3, 3).0;
+    assert!(coral[0] > coral[2], "first column {coral:?}");
+    let blue = image.get_pixel(9, 3).0;
+    assert!(blue[2] > blue[0], "second column {blue:?}");
+}
+
 /// Rewrite the golden after a renderer change:
 /// `cargo nextest run -p tarragon-app write_the_golden --run-ignored only`
 #[test]

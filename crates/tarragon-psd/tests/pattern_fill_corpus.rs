@@ -2,24 +2,18 @@
 //!
 //! The file is not in the repository. The `TARRAGON_PSD_CORPUS` environment
 //! variable names the directory that holds it. Without the variable or the
-//! file the test prints one skip line and passes.
+//! file the test fails; it is ignored by default, so run it with
+//! the variable set and `--run-ignored only`.
 
 mod common;
 
-use common::{GOLDEN_TOLERANCE, assert_matches_golden, premultiply};
+use common::{GOLDEN_TOLERANCE, assert_matches_golden, corpus_file, premultiply};
 use tarragon_psd::{LayerContent, ParseOptions, PsdDocument, Viewport};
 
 #[test]
+#[ignore = "needs the TARRAGON_PSD_CORPUS samples, which are not in the repository"]
 fn the_pattern_fill_sample_matches_its_merged_image() {
-    let Some(directory) = std::env::var_os("TARRAGON_PSD_CORPUS") else {
-        println!("skip: TARRAGON_PSD_CORPUS is not set");
-        return;
-    };
-    let path = std::path::Path::new(&directory).join("pattern-fill.psd");
-    if !path.exists() {
-        println!("skip: {} does not exist", path.display());
-        return;
-    }
+    let path = corpus_file("pattern-fill.psd");
     let document = PsdDocument::open(&path).expect("the sample opens");
     let file = document.file();
     let (width, height) = (file.header.width, file.header.height);

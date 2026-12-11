@@ -36,8 +36,8 @@ or in a narrow pane a thumbnail can be drawn larger than its 320 px tier.
 Before: `design/README.md` pointed to an archive of alternative designs and to
 a separate design-alternatives document, both outside the repository. The
 comment block in `design/mockups/theme.css` named the source files of the
-previous implementation. Two captions in `design/mockups/menubar.html` read
-"The Python File menu" and "The Python Settings menu".
+previous implementation. Two captions in `design/mockups/menubar.html` named
+that implementation in the File and Settings menu titles.
 
 After: the files name no source outside the repository. The palette values are
 unchanged. The captions read "The File menu" and "The Settings menu".
@@ -601,7 +601,7 @@ Before: the mockups do not say which files All images lists.
 
 After: All images shows the whole library, read from the `thumbnails` rows. It
 includes files that no longer exist on disk. They stay in the list until a
-later rescan step removes their rows. The Python application behaves the same.
+later rescan step removes their rows.
 
 Reason: the rows give the library without a scan of every folder. A scan of
 100,000 files would be slow.
@@ -791,8 +791,12 @@ settings in one transaction. The chosen group stays chosen until the app quits. 
 three groups take the page's look: their labels sit above the fields in sentence case, the
 number and choice fields go two to a row, and the on and off settings are toggles. Each group
 opens with a line on what it does and when a change applies; these lines replace the old
-footnote. Colour changes apply at the next folder open. The cache size cap and the cache
-folder apply at the next start. The full-resolution edge cap is a whole number of pixels,
+footnote. Colour changes apply at the next folder open. The cache size cap applies at
+once: a lower cap evicts the least recently used sources as soon as no render runs, and the
+cap is kept during a session by an eviction after renders write new cache files. A pass
+walks the whole cache folder and holds the pipeline, so on a large cache a folder opened
+right after it waits for it. A cap of zero turns the cap off and runs no pass. The cache
+folder applies at the next start. The full-resolution edge cap is a whole number of pixels,
 1024 to 16384, and applies at once to new PSD renders, cache writes, and PSD canvas export
 decodes; the cache full tier caps every format. A lower cap can make a layered PSD with no
 usable merged image fail to render when its canvas is over the cap; the
@@ -1012,8 +1016,7 @@ needs its own text, and a button there would not help.
 
 ## Keyboard shortcuts
 
-Before: the mockup menu bar shows no shortcut text and no Quit item. The Python application
-had mnemonics only, such as `&File`.
+Before: the mockup menu bar shows no shortcut text and no Quit item.
 
 After: six shortcuts exist. The command key is Ctrl on Linux and Windows, and Cmd on macOS.
 A chord with an extra Shift or Alt does not act.
@@ -1137,8 +1140,13 @@ link.
 After: a "+ Link" button sits beside Export PNG in the Canvases top bar, and a
 right-click on an empty spot of the board opens a menu with Paste and "Add
 image link...". Both open an "Add image link" dialog with one field, prefilled
-when the clipboard holds an http or https link; "Add" stays off until the
-field holds one. The link lands at the clicked spot, or at the centre of the
+when the clipboard holds an https link; "Add" stays off until the field
+holds one. A plain http link is refused with its own line, "Plain http
+links are not supported", because the download would travel unencrypted. A
+download reaches only public hosts, on the link and on every redirect, and
+stops when the response is not an image. Behind a proxy that resolves host names itself (an `HTTPS_PROXY`
+setting), the proxy reaches the host, so the public-host check does not
+apply there. The link lands at the clicked spot, or at the centre of the
 view from the button. The button also shows with no canvas open, and a link
 then starts a canvas named "Canvas", as a dropped image does. Ctrl+V with no
 link on the clipboard leaves the line "The clipboard holds no image link"

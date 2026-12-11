@@ -188,6 +188,12 @@ impl JobQueue {
         self.idle.notify_all();
     }
 
+    /// True when no job waits and no worker holds one.
+    pub(super) fn is_quiet(&self) -> bool {
+        let state = self.lock();
+        state.visible.is_empty() && state.rest.is_empty() && state.running.is_empty()
+    }
+
     /// Block until no worker holds a job, or until [`Self::shutdown`].
     pub(super) fn wait_idle(&self) {
         let mut state = self.lock();
@@ -263,6 +269,7 @@ mod tests {
             colors: None,
             needs_colors: false,
             tier: tarragon_core::tier::Tier::Thumb320,
+            verify_stamp: false,
         }
     }
 

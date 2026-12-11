@@ -19,6 +19,8 @@ const LIMIT: Duration = Duration::from_secs(10);
 const TITLE: &str = "Preview failed";
 
 struct Rig {
+    /// Keeps the folder until the rig drops; only the Unix editor test reads it.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "held for its drop"))]
     dir: TempDir,
     app: App,
     ctx: Context,

@@ -16,6 +16,7 @@ use fetch::{Fetch, fetch_https};
 pub use url::redacted;
 
 mod fetch;
+mod guard;
 mod url;
 
 /// The folder under the data root that holds the downloaded links.

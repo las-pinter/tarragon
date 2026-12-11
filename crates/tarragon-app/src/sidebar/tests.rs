@@ -376,3 +376,17 @@ fn a_database_error_leaves_the_view_unchanged() {
     apply(&mut shell, &db, events);
     assert_eq!(shell.sidebar_mut().favorites(), rows);
 }
+
+/// A folder typed with a trailing separator, as `std::path::absolute` keeps
+/// it from the command line, gets the same key as without it, so it cannot
+/// get a second cache id or favorite.
+#[test]
+fn a_trailing_separator_is_dropped() {
+    let with = super::normalize(Path::new("/art/refs/"));
+    assert_eq!(with, Path::new("/art/refs"));
+    assert_eq!(
+        tarragon_core::path_key::path_key(&with),
+        tarragon_core::path_key::path_key(&super::normalize(Path::new("/art/refs")))
+    );
+    assert_eq!(super::normalize(Path::new("/")), Path::new("/"));
+}

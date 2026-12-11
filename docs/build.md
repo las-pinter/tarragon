@@ -32,8 +32,9 @@ cargo build --release
 
 The host release binary lands at `target/release/tarragon`.
 
-Windows and macOS run `cargo build --release` and `cargo nextest run`. Two
-workflows exist:
+Windows and macOS run `cargo build --release` and `cargo nextest run`. Every
+CI test step uses the `ci` nextest profile, so a run reports every failing
+test, not only the first. Two workflows exist:
 
 - `.github/workflows/rust.yml` runs the gates, the Windows and macOS builds,
   and the PSD jobs.
@@ -49,15 +50,17 @@ inside it. An empty `data/` counts. A plain file named `data` does not.
 Without the directory, the app uses the platform data folder, `tarragon`
 inside it:
 
-- Linux: `~/.local/share/tarragon`
+- Linux: `$XDG_DATA_HOME/tarragon` when `XDG_DATA_HOME` is set to an absolute
+  path, otherwise `~/.local/share/tarragon`
 - macOS: `~/Library/Application Support/tarragon`
 - Windows: `%APPDATA%\tarragon`
 
 The check runs in every build, debug included. The `TARRAGON_DB` variable
 overrides the database path only. An empty `TARRAGON_DB` counts as unset. The
 app creates the data root and `cache/` at start, unless `TARRAGON_DB` is set.
-Today only the database path is wired in; the cache and log paths
-are resolved for later use.
+The cache lives in the Cache folder setting when it names a folder, and
+otherwise in `cache/` beside the database. A non-empty `TARRAGON_DB` puts the
+log and the crash files beside the database file too.
 
 ## Vendored font
 
@@ -82,8 +85,9 @@ faces. When no CJK face is found, the app logs the warning
 `no system CJK font found; CJK file names may show as boxes`. The app skips a
 face that it cannot parse and logs the skipped names. A panic on the thread is
 caught and logged, and the app keeps Roboto. A kept face is read whole into
-memory. A Noto Sans CJK `.ttc` file costs about 20 MB. The app keeps one face
-for each file, so a .ttc file costs its size once. On Arch, a user can install
+memory, so a large CJK collection such as Noto Sans CJK costs its file size
+in memory. The app keeps one face for each file, so a .ttc file costs its size
+once. On Arch, a user can install
 `noto-fonts-cjk`.
 
 ## Quality gates
@@ -96,7 +100,23 @@ cargo nextest run
 cargo deny check
 ```
 
-CI runs all five. The pre-commit hooks run all but the doc build.
+CI runs all five on Linux, and so do the pre-commit hooks. On Windows and
+macOS, CI runs clippy and the tests, because the Linux gates never compile
+the code for those systems.
+
+Three PSD tests compare against real Photoshop samples that are not in the
+repository: `adjustment_corpus`, `pattern_fill_corpus`, and
+`vector_mask_corpus` in `crates/tarragon-psd/tests`. They are ignored, so the
+gates list them as skipped. To run them, point `TARRAGON_PSD_CORPUS` at the
+folder of the samples:
+
+```sh
+TARRAGON_PSD_CORPUS=/path/to/samples cargo nextest run -p tarragon-psd \
+    --run-ignored only -E 'binary(/_corpus$/)'
+```
+
+Without the variable or a sample file they fail. Keep the filter: other
+ignored tests in the crate rewrite the committed fixtures.
 
 ## Link mode
 
@@ -287,13 +307,13 @@ prints PASS or FAIL against 120 s (exit code 1 on FAIL, 2 on a bad folder).
 
 6. Remove the corpus: `rm -r /var/tmp/tarragon-10k`.
 
-## GUI stack spike
+## Window stack
 
-The spike checked the window stack before the app shell was wired in. The code
-is the example `crates/tarragon-app/examples/stack_spike/`. `eframe` is a normal
-dependency of `tarragon-app`, because the app window uses it. `tarragon-ui`
-depends on `egui_dock`, so the app binary links it. `tarragon-app` also lists it
-as a dev-dependency for the spike.
+The app window uses `eframe`, a normal dependency of `tarragon-app`.
+`tarragon-ui` depends on `egui_dock`, so the app binary links it. The example
+`crates/tarragon-app/examples/stack_spike/` opens a window with the same stack
+and scrolls a grid of textures to measure frame time; `tarragon-app` lists `egui_dock` as a
+dev-dependency for it.
 
 The workspace pins `eframe =0.36.2` with default features off. The features
 are `glow`, `wgpu`, `x11`, and `wayland`. `default_fonts` stays off, and the
@@ -302,11 +322,10 @@ example picks the renderer at run time through `NativeOptions`.
 
 ### Renderer
 
-Decision: `wgpu` is the default renderer. `glow` is the fallback: the app
-tries it when `wgpu` fails to start. The spike example picks either one with
-`--renderer`.
+`wgpu` is the default renderer. `glow` is the fallback: the app tries it when
+`wgpu` fails to start. The example picks either one with `--renderer`.
 
-Rule: `wgpu` stays the default unless one of these is true on a frame-time run
+`wgpu` stays the default unless one of these is true on a frame-time run
 (see "Frame time"):
 
 - `wgpu` fails a limit (p99 of 33 ms or more, or a frame over 100 ms) and
@@ -330,8 +349,8 @@ Reasons to keep `glow`:
 
 Cost of keeping both: the combined build is larger than the `wgpu` build.
 
-The `accesskit` feature of eframe is off. The app must decide on it, because
-it adds screen reader support. This is an open item.
+The `accesskit` feature of eframe is off, so the app has no screen reader
+support.
 
 ### Dependency check
 
@@ -348,9 +367,14 @@ loads at run time (X11, Wayland, EGL, Vulkan) are not in this number.
 #### Release build
 
 `.github/workflows/release-linux.yml` builds the Linux, Windows, and macOS
-packages. It runs on a push to `main`, on a `v*` tag, and by hand. It has six
-jobs:
+packages. It runs on a push to `main`, on a `v*` tag, and by hand. It has
+seven jobs:
 
+- `notices` writes `THIRD-PARTY-LICENSES.html` with `cargo about` from
+  `about.toml` and `about.hbs`, for the crates of the Linux, Windows, and
+  macOS targets of `tarragon-app`, and uploads it for the three package jobs.
+  It fails when a crate's license is not accepted. The accepted list matches
+  the `deny.toml` allow list, and the template names the bundled Roboto font.
 - `build` runs in an `ubuntu:26.04` container. On a `v*` tag, and on a run by
   hand unless its `check_chart` input is off, it runs `cargo xtask attribution`
   before the build and fails when `assets/attribution.svg` differs from the
@@ -359,22 +383,24 @@ jobs:
   workflow artifact.
 - `windows` builds with the static C runtime, so the zip needs no Visual C++
   Redistributable. The binary is a Windows GUI program, so no console window
-  opens. The zip holds `tarragon.exe`, `README.md`, `LICENSE`, and an empty
-  `data/` folder for portable mode.
+  opens. The zip holds `tarragon.exe`, `README.md`, `LICENSE`,
+  `THIRD-PARTY-LICENSES.html`, and an empty `data/` folder for portable mode.
+  The Linux zip holds the same files with `tarragon` for the program.
 - `macos` builds `aarch64-apple-darwin` and `x86_64-apple-darwin`, joins them
   with `lipo`, and wraps the result in `Tarragon.app`. The app is signed ad
   hoc, because an arm64 binary does not start without a signature; it is not
-  notarized. The zip has no `data/` folder, so the app uses
-  `~/Library/Application Support/tarragon`.
+  notarized. `LICENSE` and `THIRD-PARTY-LICENSES.html` are in
+  `Tarragon.app/Contents/Resources`. The zip has no `data/` folder, so the
+  app uses `~/Library/Application Support/tarragon`.
 - `smoke` starts the unpacked Linux binary in `ubuntu:20.04` and `debian:11`.
 - `arch` (Arch Linux check) runs the unpacked Linux binary in
   `archlinux:latest`. It checks `--version` and `--help`. Then it installs the
   run-time packages with `pacman`, starts the window under Xvfb on a small
   folder, and checks that the app finds a system CJK font. The job gates the
   release.
-- `publish` runs only on a `v*` tag, after the other five jobs pass. It creates
-  a draft release with the three packages and their `.sha256` files. A
-  maintainer reviews the draft and publishes it by hand.
+- `publish` runs only on a `v*` tag, after the package and check jobs pass.
+  It creates a draft release with the three packages and their `.sha256`
+  files. A maintainer reviews the draft and publishes it by hand.
 
 The Linux package is the supported one. The Windows and macOS packages are
 previews and are not fully supported. Their asset names are
@@ -557,7 +583,7 @@ How it runs:
   COLD` and the cold rows fail.
 - App runs: each has a 300 s time limit, a new data folder, and the pin. The
   rows read the perf log that the app writes, never the screen. The two frame
-  runs take about 40 s each. Keep the window visible and do not touch the mouse.
+  runs take a while. Keep the window visible and do not touch the mouse.
   The p99 run is valid only with about 1000 or more live textures.
 - Wayland: the run must report a Wayland session, or the row fails. The
   XWayland run needs `DISPLAY`; without it the row is skipped.

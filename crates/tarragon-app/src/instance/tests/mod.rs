@@ -53,6 +53,7 @@ pub(super) fn primary(outcome: Outcome) -> Guard {
     match outcome {
         Outcome::Primary(guard) => guard,
         Outcome::Forwarded => panic!("expected Primary, got Forwarded"),
+        Outcome::Unanswered(reason) => panic!("expected Primary, got Unanswered: {reason}"),
         Outcome::Unguarded(reason) => panic!("expected Primary, got Unguarded: {reason}"),
     }
 }

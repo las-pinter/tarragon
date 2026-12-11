@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{Change, FolderSetWatcher, collect};
+use super::{Change, FolderSetWatcher, Message, collect, debounce_loop};
 use crate::watch::DEBOUNCE;
 
 /// The longest a test waits for a debounced callback.
@@ -92,8 +92,10 @@ fn settle() {
     std::thread::sleep(DEBOUNCE + Duration::from_millis(1500));
 }
 
+/// How many callbacks the real watcher makes for a burst depends on when the
+/// system delivers the events; the merge itself is checked on the loop below.
 #[test]
-fn a_new_file_names_its_watched_folder_once() {
+fn a_new_file_names_its_watched_folder() {
     let temp = TempDir::new("create");
     let folder = temp.sub("a");
     let (mut watcher, seen) = recording();
@@ -106,8 +108,33 @@ fn a_new_file_names_its_watched_folder_once() {
         std::fs::write(folder.join(format!("{index}.png")), b"x").expect("write");
     }
     assert!(wait_for(&seen, &folder), "no change named the folder");
-    settle();
-    assert_eq!(seen.lock().unwrap().len(), 1, "the burst gave one callback");
+}
+
+#[test]
+fn a_burst_gives_one_callback() {
+    let (sender, receiver) = std::sync::mpsc::channel::<Message>();
+    let calls = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&calls);
+    let thread = std::thread::spawn(move || {
+        debounce_loop(
+            &receiver,
+            move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+            },
+            Duration::from_millis(200),
+            Duration::from_secs(10),
+        );
+    });
+    for _ in 0..5 {
+        sender.send(Message::Paths(Vec::new())).expect("send");
+    }
+    let deadline = Instant::now() + WAIT_TIMEOUT;
+    while calls.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(sender);
+    thread.join().expect("join");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -162,4 +189,72 @@ fn an_event_names_the_path_and_its_parent() {
         .map(PathBuf::from)
         .collect();
     assert_eq!(into, want);
+}
+
+#[test]
+fn a_steady_stream_still_calls_back_after_the_max_wait() {
+    let (sender, receiver) = std::sync::mpsc::channel::<Message>();
+    let calls = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&calls);
+    let thread = std::thread::spawn(move || {
+        debounce_loop(
+            &receiver,
+            move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+            },
+            Duration::from_millis(200),
+            Duration::from_millis(300),
+        );
+    });
+    // Messages arrive faster than the quiet window and never let it expire.
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(900) {
+        sender.send(Message::Paths(Vec::new())).expect("send");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let fired = calls.load(Ordering::SeqCst);
+    drop(sender);
+    thread.join().expect("join");
+    assert!(fired >= 1, "the max wait must force a callback mid-stream");
+}
+
+#[test]
+fn a_panicking_callback_does_not_end_the_thread() {
+    let (sender, receiver) = std::sync::mpsc::channel::<Message>();
+    let calls = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&calls);
+    let started = Arc::new(AtomicU64::new(0));
+    let entered = Arc::clone(&started);
+    let mut first = true;
+    let thread = std::thread::spawn(move || {
+        debounce_loop(
+            &receiver,
+            move |_| {
+                entered.fetch_add(1, Ordering::SeqCst);
+                assert!(!std::mem::take(&mut first), "callback fault");
+                counted.fetch_add(1, Ordering::SeqCst);
+            },
+            Duration::from_millis(20),
+            Duration::from_millis(100),
+        );
+    });
+    // Each burst is sent only after the callback for the last one ran, so
+    // the two never merge.
+    let wait_until = |counter: &AtomicU64, want: u64| {
+        let deadline = Instant::now() + WAIT_TIMEOUT;
+        while counter.load(Ordering::SeqCst) < want && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    sender
+        .send(Message::Paths(Vec::new()))
+        .expect("send the first burst");
+    wait_until(&started, 1);
+    sender
+        .send(Message::Paths(Vec::new()))
+        .expect("send the second burst");
+    wait_until(&calls, 1);
+    drop(sender);
+    thread.join().expect("the thread must not have panicked");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }

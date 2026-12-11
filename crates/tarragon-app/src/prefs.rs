@@ -5,7 +5,8 @@
 //! - The other three color settings apply at the next folder open.
 //! - `clear_full_res` is read at exit.
 //! - `large_canvas_edge_cap_px` applies at once to new renders and cache writes.
-//! - `cache_cap_gb` and `cache_dir` apply at the next start.
+//! - `cache_cap_gb` applies at once: a changed cap evicts down to it when
+//!   no render runs. `cache_dir` applies at the next start.
 //! - `cache_format`, `tile_grid`, and `max_psd_workers` are saved, but no code
 //!   reads them yet.
 

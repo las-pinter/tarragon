@@ -174,3 +174,45 @@ fn a_folder_id_error_fails_the_open_and_keeps_the_old_state() {
             .all(|job| job.generation == before && !job.uuid.is_empty())
     );
 }
+
+#[test]
+fn a_file_edited_since_its_render_renders_again_in_the_library() {
+    let calls = Arc::default();
+    let mut setup = start(TempDir::new(), 2, counting_render(&calls));
+    let paths = open_two_folders(&mut setup, ["a", "b"]);
+    assert_eq!(calls.lock().expect("lock").len(), 4);
+
+    // A bigger image gives another size, whatever the clock resolution.
+    let edited = &paths[0];
+    RgbaImage::new(40, 40).save(edited).expect("edit the file");
+    setup.pipeline.open_library().expect("open the library");
+    let results = collect(&setup.results, 4);
+    assert!(results.iter().all(|result| result.outcome.is_ok()));
+
+    let calls = calls.lock().expect("lock");
+    assert_eq!(calls.len(), 5, "only the edited file renders again");
+    assert_eq!(&calls[4], edited);
+}
+
+#[test]
+fn a_failed_file_replaced_by_a_good_image_renders_in_the_library() {
+    let calls = Arc::default();
+    let mut setup = start(TempDir::new(), 2, counting_render(&calls));
+    let folder = setup.dir.sub("broken");
+    let file = folder.join("bad.png");
+    std::fs::write(&file, b"not a png").expect("write a broken file");
+    setup
+        .pipeline
+        .open_folder(&folder)
+        .expect("open the folder");
+    let first = collect(&setup.results, 1);
+    assert!(first[0].outcome.is_err(), "the broken file fails");
+    setup.pipeline.flush();
+
+    // The known failure is tied to the old stamp; the new file has another.
+    write_png(&file, 255);
+    setup.pipeline.open_library().expect("open the library");
+    let results = collect(&setup.results, 1);
+    assert!(results[0].outcome.is_ok(), "the replaced file renders");
+    assert_eq!(calls.lock().expect("lock").len(), 2);
+}

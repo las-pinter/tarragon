@@ -340,6 +340,21 @@ fn forward_fails_when_the_holder_stays_and_nothing_answers() {
     drop(holder);
 }
 
+/// A start against a holder that never answers reports it, so the user can
+/// be told, rather than ending as if the request was delivered.
+#[test]
+fn start_reports_a_holder_that_does_not_answer() {
+    let dir = TempDir::new();
+    let layout = dir.layout();
+    let holder = open_lock(&layout.lock).expect("open");
+    holder.try_lock().expect("lock");
+    assert!(matches!(
+        acquire_with::<QuitsOnConnect>(&layout, None),
+        Outcome::Unanswered(_)
+    ));
+    drop(holder);
+}
+
 #[test]
 fn start_after_taking_the_lock_gives_a_working_primary() {
     let dir = TempDir::new();

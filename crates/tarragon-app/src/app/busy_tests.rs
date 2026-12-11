@@ -15,6 +15,7 @@ use crate::logging::LogControl;
 use crate::logging::ring::LogRing;
 use crate::sidebar;
 use crate::test_ui::frame;
+use crate::thumbs::Work;
 use tarragon_ui::status::Job;
 
 /// An app with a window context and one folder of two files.
@@ -106,7 +107,12 @@ impl Rig {
     fn settle(&mut self) {
         let start = Instant::now();
         while !self.app.thumbs.is_idle() {
-            assert!(self.busy(), "a job shows until the pipeline is idle");
+            // A session eviction is quiet upkeep, so it shows no job.
+            let evicting = self.app.thumbs.is_working() == Some(Work::Evict);
+            assert!(
+                evicting || self.busy(),
+                "a job shows until the pipeline is idle"
+            );
             self.texts();
             assert!(start.elapsed() < Duration::from_secs(30), "the load hangs");
             std::thread::sleep(Duration::from_millis(10));

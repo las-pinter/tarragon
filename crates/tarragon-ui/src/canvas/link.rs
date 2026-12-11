@@ -23,7 +23,23 @@ pub(super) const PASTE_TEXT: &str = "Paste";
 /// The label of the board menu row that selects every item.
 pub(super) const SELECT_ALL_TEXT: &str = "Select all";
 /// The line under a field that holds no link.
-pub(super) const NOT_A_LINK: &str = "Enter an http or https link to an image.";
+pub(super) const NOT_A_LINK: &str = "Enter an https link to an image.";
+/// The line under a field that holds a plain http link.
+pub(super) const PLAIN_HTTP: &str =
+    "Plain http links are not supported. Use the https form of the link.";
+
+/// The reason a field's text is no link, or none when it is empty.
+fn refusal(text: &str) -> Option<&'static str> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let plain_http = text
+        .as_bytes()
+        .get(..7)
+        .is_some_and(|head| head.eq_ignore_ascii_case(b"http://"));
+    Some(if plain_http { PLAIN_HTTP } else { NOT_A_LINK })
+}
 
 impl CanvasView {
     /// Open the link dialog with `prefill` in its field. The link goes to the
@@ -152,9 +168,9 @@ pub(super) fn show_link(
                     .desired_width(ui.available_width()),
             );
             let url = image_url(text).map(str::to_owned);
-            if url.is_none() && !text.trim().is_empty() {
+            if let Some(reason) = url.is_none().then(|| refusal(text)).flatten() {
                 ui.label(
-                    RichText::new(NOT_A_LINK)
+                    RichText::new(reason)
                         .size(tokens::SIZE_SMALL)
                         .color(tokens::TAG_ERROR_TEXT),
                 );

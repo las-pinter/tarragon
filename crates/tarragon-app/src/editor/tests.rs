@@ -188,13 +188,30 @@ pub(super) fn wait_for_text(path: &Path) -> Option<String> {
 #[cfg(unix)]
 #[test]
 fn spawn_returns_before_the_child_ends() {
+    // The child waits for `release` (20 s at most), then writes `done`. A
+    // spawn that waited for the child would return only after `done`.
+    let (dir, _db) = db_with(&[]);
+    let release = dir.0.join("release");
+    let done = dir.0.join("done");
+    let script =
+        "i=0; while [ ! -e \"$1\" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done; : > \"$2\"";
+    let mut args = os(&["-c", script, "sh"]);
+    args.push(release.clone().into_os_string());
+    args.push(done.clone().into_os_string());
     let launch = Launch {
         program: "sh".into(),
-        args: os(&["-c", "sleep 1"]),
+        args,
     };
-    let start = std::time::Instant::now();
     spawn_with_path(&launch, None).expect("spawn");
-    assert!(start.elapsed() < std::time::Duration::from_millis(500));
+    assert!(!done.exists(), "spawn waited for the child to end");
+    std::fs::write(&release, b"").expect("release the child");
+    assert!(
+        (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            done.exists()
+        }),
+        "the released child ends"
+    );
     let launch = Launch {
         program: "true".into(),
         args: vec![],

@@ -197,3 +197,15 @@ fn each_cell_fits_its_picture_whole_on_the_field_fill_with_its_badge() {
     }
     assert_eq!(badges, ["PSD", "PSD"]);
 }
+
+#[test]
+fn the_mosaic_cap_default_matches_the_setting() {
+    use tarragon_db::settings::{SettingKey, SettingKind};
+    let SettingKind::Int { default, .. } = SettingKey::MaxMultiPreview.kind() else {
+        panic!("the multi-preview cap is not an integer setting");
+    };
+    assert_eq!(
+        usize::try_from(default).expect("the default fits in usize"),
+        super::DEFAULT_CAP
+    );
+}

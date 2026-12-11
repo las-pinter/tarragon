@@ -2,29 +2,20 @@
 //!
 //! The files are not in the repository. The `TARRAGON_PSD_CORPUS` environment
 //! variable names the directory that holds `adjustment-layers.psd` and its
-//! reference `adjustment-layers.png`. Without the variable or the PSD file each
-//! test prints one skip line and passes.
-//!
-//! The ignored diagnostic needs the files too. Run it with `--run-ignored only`.
+//! reference `adjustment-layers.png`. Every test here is ignored, so a normal
+//! run skips them visibly. Run them with the variable set and
+//! `--run-ignored only`; a missing variable or file then fails them.
 
 mod common;
 
-use common::{GOLDEN_TOLERANCE, assert_matches_golden, premultiply};
+use common::{GOLDEN_TOLERANCE, assert_matches_golden, corpus_file, premultiply};
 use tarragon_psd::{LayerContent, ParseOptions, PsdDocument, Viewport};
 
-/// The sample bytes and its reference image, or `None` after a skip line.
-fn load() -> Option<(Vec<u8>, image::RgbaImage)> {
-    let Some(directory) = std::env::var_os("TARRAGON_PSD_CORPUS") else {
-        println!("skip: TARRAGON_PSD_CORPUS is not set");
-        return None;
-    };
-    let path = std::path::Path::new(&directory).join("adjustment-layers.psd");
-    if !path.exists() {
-        println!("skip: {} does not exist", path.display());
-        return None;
-    }
+/// The sample bytes and its premultiplied reference image.
+fn load() -> (Vec<u8>, image::RgbaImage) {
+    let path = corpus_file("adjustment-layers.psd");
     let bytes = std::fs::read(&path).expect("the sample reads");
-    let png = std::path::Path::new(&directory).join("adjustment-layers.png");
+    let png = corpus_file("adjustment-layers.png");
     let reference = image::open(&png)
         .unwrap_or_else(|e| panic!("{}: {e}", png.display()))
         .to_rgba8();
@@ -32,7 +23,7 @@ fn load() -> Option<(Vec<u8>, image::RgbaImage)> {
     let mut raw = reference.into_raw();
     premultiply(&mut raw);
     let reference = image::RgbaImage::from_raw(width, height, raw).expect("the size is kept");
-    Some((bytes, reference))
+    (bytes, reference)
 }
 
 /// Composite the whole canvas to premultiplied RGBA8.
@@ -49,8 +40,9 @@ fn composite(bytes: Vec<u8>) -> (Vec<u8>, u32, u32) {
 }
 
 #[test]
+#[ignore = "needs the TARRAGON_PSD_CORPUS samples, which are not in the repository"]
 fn every_adjustment_layer_in_the_sample_is_supported() {
-    let Some((bytes, _)) = load() else { return };
+    let (bytes, _) = load();
     let document = PsdDocument::from_bytes(bytes, &ParseOptions::none()).expect("the sample opens");
     let mut adjustments = 0;
     for layer in &document.file().layers {
@@ -81,10 +73,9 @@ fn every_adjustment_layer_in_the_sample_is_supported() {
 /// leave two values. So it checks the end of the stack, not each earlier
 /// adjustment.
 #[test]
+#[ignore = "needs the TARRAGON_PSD_CORPUS samples, which are not in the repository"]
 fn the_adjustment_sample_matches_its_reference_image() {
-    let Some((bytes, reference)) = load() else {
-        return;
-    };
+    let (bytes, reference) = load();
     let (rgba, width, height) = composite(bytes);
     assert_eq!(alpha_misses(&rgba, reference.as_raw()), 0, "alpha differs");
     assert_matches_golden(
@@ -164,9 +155,7 @@ fn flag_offsets(data: &[u8]) -> Vec<usize> {
 #[test]
 #[ignore = "diagnostic: prints the differences of the sample, needs TARRAGON_PSD_CORPUS"]
 fn diagnose_the_stack() {
-    let Some((bytes, reference)) = load() else {
-        return;
-    };
+    let (bytes, reference) = load();
     let want = reference.as_raw().clone();
     let (full, _, _) = composite(bytes.clone());
     let (max, mean, share) = compare(&full, &want);

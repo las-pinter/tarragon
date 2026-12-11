@@ -101,6 +101,17 @@ pub fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// The path of `name` in the `TARRAGON_PSD_CORPUS` folder. A corpus test is
+/// ignored by default, so a run reaches this only when it was asked for: a
+/// missing variable or file then fails the test instead of passing it.
+pub fn corpus_file(name: &str) -> PathBuf {
+    let directory = std::env::var_os("TARRAGON_PSD_CORPUS")
+        .expect("TARRAGON_PSD_CORPUS must name the folder of the PSD samples");
+    let path = Path::new(&directory).join(name);
+    assert!(path.exists(), "{} does not exist", path.display());
+    path
+}
+
 /// The per-channel tolerance for golden comparisons.
 ///
 /// The value is provisional. A small per-channel band absorbs rounding through

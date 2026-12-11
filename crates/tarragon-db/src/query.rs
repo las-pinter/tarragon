@@ -1,7 +1,8 @@
 //! Filter engine: compose the active filters into one thumbnail query.
 //!
-//! The semantics are tags AND, colors AND, folders OR, and a filename
-//! substring. A folder matches all of its descendants: its direct children and
+//! The semantics are tags AND, colors AND, folders OR, and a file name
+//! substring that ignores case, Unicode included, and never looks at folder
+//! names. The gallery's search box matches the same way. A folder matches all of its descendants: its direct children and
 //! the files in any subfolder. Browsing one folder is different and lists
 //! direct children only.
 //! The filename text is used as-is, so a whitespace-only text is a real
@@ -16,7 +17,7 @@ use tarragon_core::color::TRANSPARENT_TAG;
 use tarragon_core::filter_state::FilterState;
 use tarragon_core::sorting::natural_path_cmp;
 
-use crate::like::{escape_like, folder_range};
+use crate::like::folder_range;
 use crate::repository::{THUMBNAIL_COLUMNS, Thumbnail, row_to_thumbnail};
 use crate::{Database, DbError};
 
@@ -38,6 +39,28 @@ fn push_name_group(conditions: &mut Vec<String>, params: &mut Vec<Value>, names:
     params.push(Value::Integer(
         i64::try_from(names.len()).unwrap_or(i64::MAX),
     ));
+}
+
+/// The file name text of a filter, lower-cased once.
+///
+/// SQLite `LIKE` folds ASCII only and sees the whole path, so the text is
+/// matched here, after the query, against the last path part.
+struct Needle(Option<String>);
+
+impl Needle {
+    fn new(text: &str) -> Self {
+        Self((!text.is_empty()).then(|| text.to_lowercase()))
+    }
+
+    /// Whether the file name of the stored `path` holds the text. A stored
+    /// path always uses `/`.
+    fn matches(&self, path: &str) -> bool {
+        let Some(needle) = &self.0 else {
+            return true;
+        };
+        let name = path.rsplit('/').next().unwrap_or(path);
+        name.to_lowercase().contains(needle.as_str())
+    }
 }
 
 /// Build the filtered SELECT of `columns` and its bound values.
@@ -62,11 +85,6 @@ fn filter_sql(columns: &str, filters: &FilterState) -> (String, Vec<Value>) {
         group.push_str(&terms.join(" OR "));
         group.push(')');
         conditions.push(group);
-    }
-
-    if !filters.text.is_empty() {
-        conditions.push("path LIKE ? ESCAPE '\\'".to_owned());
-        params.push(Value::Text(format!("%{}%", escape_like(&filters.text))));
     }
 
     if !filters.tags.is_empty() {
@@ -101,8 +119,8 @@ impl Database {
     ///
     /// Folders combine with OR and each matches all descendants. Tags and
     /// colors each require every selected name. The `transparent` tag joins
-    /// the color group. The filename text is a
-    /// substring of the stored path and is used as-is, with no trim. Rows
+    /// the color group. The text is a substring of the file name, matched
+    /// without case and with no trim; folder names never match it. Rows
     /// come back in natural full-path order.
     ///
     /// # Errors
@@ -118,6 +136,8 @@ impl Database {
         for row in rows {
             out.push(row?);
         }
+        let text = Needle::new(&filters.text);
+        out.retain(|row| text.matches(&row.path));
         out.sort_by(|left, right| natural_path_cmp(Path::new(&left.path), Path::new(&right.path)));
         Ok(out)
     }
@@ -136,6 +156,9 @@ impl Database {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(params), |row| row.get(0))?;
-        rows.collect::<Result<_, _>>().map_err(DbError::from)
+        let mut out: Vec<String> = rows.collect::<Result<_, _>>()?;
+        let text = Needle::new(&filters.text);
+        out.retain(|path| text.matches(path));
+        Ok(out)
     }
 }

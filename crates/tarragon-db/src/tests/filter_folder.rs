@@ -143,17 +143,34 @@ fn filter_folder_compares_non_ascii_names_bytewise() {
 }
 
 #[test]
-fn filter_text_still_ignores_case_inside_a_folder_filter() {
+fn filter_text_matches_the_file_name_not_the_folders() {
     let temp = TempDb::new();
     temp.db
         .write_scan_group(&[
-            file("/a/Pics", "x.png", 1, 10),
-            file("/a/pics", "y.png", 2, 10),
+            file("/a/red", "sky.png", 1, 10),
+            file("/a/blue", "Red Barn.png", 2, 10),
+            file("/a/blue", "pics.png", 3, 10),
         ])
         .expect("write the rows");
     let filters = FilterState {
-        text: "PICS".to_owned(),
+        text: "red".to_owned(),
         ..FilterState::default()
     };
-    assert_eq!(paths(&temp, &filters), ["/a/Pics/x.png", "/a/pics/y.png"]);
+    assert_eq!(paths(&temp, &filters), ["/a/blue/Red Barn.png"]);
+}
+
+#[test]
+fn filter_text_folds_case_beyond_ascii() {
+    let temp = TempDb::new();
+    temp.db
+        .write_scan_group(&[
+            file("/a", "\u{c9}T\u{c9}.png", 1, 10),
+            file("/a", "winter.png", 2, 10),
+        ])
+        .expect("write the rows");
+    let filters = FilterState {
+        text: "\u{e9}t\u{e9}".to_owned(),
+        ..FilterState::default()
+    };
+    assert_eq!(paths(&temp, &filters), ["/a/\u{c9}T\u{c9}.png"]);
 }

@@ -21,8 +21,8 @@ zip.workspace = true
 rayon.workspace = true
 # The render tests include the PSD test builder, which writes zlib channels.
 flate2.workspace = true
-tarragon-cache = { path = "../tarragon-cache", version = "0.7.1" }
-tarragon-scan = { path = "../tarragon-scan", version = "0.7.1" }
+tarragon-cache = { path = "../tarragon-cache", version = "0.7.2" }
+tarragon-scan = { path = "../tarragon-scan", version = "0.7.2" }
 
 [lints]
 workspace = true

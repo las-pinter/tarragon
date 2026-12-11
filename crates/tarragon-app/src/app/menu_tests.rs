@@ -1,7 +1,7 @@
 //! Tests for the grid menu choices that the app carries out. No test runs a
 //! real editor or file manager, and none touches the system clipboard.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{Context, Event, Key, Modifiers, OutputCommand};
@@ -103,7 +103,7 @@ fn open_starts_the_editor_once_for_each_path() {
         assert!(Instant::now() < end, "timed out: the editors wrote");
         std::thread::sleep(Duration::from_millis(10));
     };
-    let mut lines: Vec<&Path> = text.lines().map(Path::new).collect();
+    let mut lines: Vec<&std::path::Path> = text.lines().map(std::path::Path::new).collect();
     lines.sort();
     assert_eq!(lines, paths);
 }

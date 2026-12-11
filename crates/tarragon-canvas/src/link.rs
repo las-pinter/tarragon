@@ -3,7 +3,8 @@
 /// The longest link text a paste accepts.
 const MAX_URL_BYTES: usize = 8 * 1024;
 
-/// The http(s) link in pasted `text`, or none for anything else.
+/// The HTTPS link in pasted `text`, or none for anything else. A plain HTTP
+/// link is refused: the download would travel unencrypted.
 #[must_use]
 pub fn image_url(text: &str) -> Option<&str> {
     let text = text.trim();
@@ -14,18 +15,10 @@ pub fn image_url(text: &str) -> Option<&str> {
         .as_bytes()
         .get(..8)
         .is_some_and(|head| head.eq_ignore_ascii_case(b"https://"));
-    let http = text
-        .as_bytes()
-        .get(..7)
-        .is_some_and(|head| head.eq_ignore_ascii_case(b"http://"));
-    let scheme = if https {
-        8
-    } else if http {
-        7
-    } else {
+    if !https {
         return None;
-    };
-    let authority = text[scheme..]
+    }
+    let authority = text["https://".len()..]
         .split(['/', '?', '#'])
         .next()
         .unwrap_or_default();
@@ -37,16 +30,16 @@ mod tests {
     use super::image_url;
 
     #[test]
-    fn a_link_is_an_http_url_and_nothing_else() {
+    fn a_link_is_an_https_url_and_nothing_else() {
         assert_eq!(
             image_url("https://example.com/a.png"),
             Some("https://example.com/a.png")
         );
         assert_eq!(
-            image_url("  HTTP://example.com/a.png \n"),
-            Some("HTTP://example.com/a.png")
+            image_url("  HTTPS://example.com/a.png \n"),
+            Some("HTTPS://example.com/a.png")
         );
-        assert_eq!(image_url("http://example.com"), Some("http://example.com"));
+        assert_eq!(image_url("http://example.com/a.png"), None);
         assert_eq!(image_url("ftp://example.com/a.png"), None);
         assert_eq!(image_url("https://"), None);
         assert_eq!(image_url("https://?token=secret"), None);

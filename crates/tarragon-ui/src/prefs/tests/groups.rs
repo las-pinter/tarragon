@@ -76,7 +76,8 @@ fn a_click_on_a_list_row_shows_that_group_and_it_lasts_after_a_reopen() {
 fn the_group_lines_name_when_changes_apply_and_the_unread_settings() {
     assert!(description(Group::ColorTagging).contains("next folder open"));
     let cache = description(Group::Cache);
-    assert!(cache.contains("cache folder and the size cap apply at the next start"));
+    assert!(cache.contains("size cap applies at once"));
+    assert!(cache.contains("cache folder applies at the next start"));
     assert!(cache.contains("nothing reads it yet"));
     assert!(description(Group::Performance).contains("nothing reads them yet"));
 }

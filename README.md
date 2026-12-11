@@ -97,13 +97,13 @@ they are not fully supported and may have rough edges. Each download has a
 
 ### Linux
 
-Download `tarragon-0.7.1-linux-x86_64-portable.zip` and its `.sha256` file.
+Download `tarragon-0.7.2-linux-x86_64-portable.zip` and its `.sha256` file.
 Then run:
 
 ```sh
-sha256sum -c tarragon-0.7.1-linux-x86_64-portable.zip.sha256
-unzip tarragon-0.7.1-linux-x86_64-portable.zip
-cd tarragon-0.7.1-linux-x86_64-portable
+sha256sum -c tarragon-0.7.2-linux-x86_64-portable.zip.sha256
+unzip tarragon-0.7.2-linux-x86_64-portable.zip
+cd tarragon-0.7.2-linux-x86_64-portable
 ./tarragon
 ```
 
@@ -115,14 +115,14 @@ Tarragon needs a few system packages at run time. See
 
 ### Windows (preview)
 
-Download `tarragon-0.7.1-windows-x86_64-portable.zip` and its `.sha256` file.
+Download `tarragon-0.7.2-windows-x86_64-portable.zip` and its `.sha256` file.
 Compare the two hashes, then extract the zip and run `tarragon.exe`:
 
 ```powershell
-(Get-FileHash tarragon-0.7.1-windows-x86_64-portable.zip -Algorithm SHA256).Hash.ToLower()
-Get-Content tarragon-0.7.1-windows-x86_64-portable.zip.sha256
-Expand-Archive tarragon-0.7.1-windows-x86_64-portable.zip -DestinationPath .
-.\tarragon-0.7.1-windows-x86_64-portable\tarragon.exe
+(Get-FileHash tarragon-0.7.2-windows-x86_64-portable.zip -Algorithm SHA256).Hash.ToLower()
+Get-Content tarragon-0.7.2-windows-x86_64-portable.zip.sha256
+Expand-Archive tarragon-0.7.2-windows-x86_64-portable.zip -DestinationPath .
+.\tarragon-0.7.2-windows-x86_64-portable\tarragon.exe
 ```
 
 The `data/` folder turns on portable mode, the same as on Linux. The build is
@@ -133,12 +133,12 @@ shown in a terminal.
 
 ### macOS (preview)
 
-Download `tarragon-0.7.1-macos-universal.zip` and its `.sha256` file. Check the
+Download `tarragon-0.7.2-macos-universal.zip` and its `.sha256` file. Check the
 checksum, then unzip the file and open `Tarragon.app`:
 
 ```sh
-shasum -a 256 -c tarragon-0.7.1-macos-universal.zip.sha256
-unzip tarragon-0.7.1-macos-universal.zip
+shasum -a 256 -c tarragon-0.7.2-macos-universal.zip.sha256
+unzip tarragon-0.7.2-macos-universal.zip
 open Tarragon.app
 ```
 

@@ -6,6 +6,7 @@ mod rename;
 
 pub use copy::{Copied, copy_into};
 pub use remove::{delete_permanently, trash};
+pub(crate) use rename::move_without_replace;
 pub use rename::rename;
 
 use std::io;

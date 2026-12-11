@@ -111,9 +111,9 @@ pub enum StoreError {
     Trash {
         /// The canvas path.
         path: PathBuf,
-        /// The cause.
+        /// The cause, boxed to keep the error small.
         #[source]
-        source: FileOpError,
+        source: Box<FileOpError>,
     },
 }
 
@@ -218,25 +218,41 @@ impl CanvasStore {
     ///
     /// Returns [`StoreError::InvalidName`] for a name that cannot be a file
     /// stem, [`StoreError::NameTaken`] when the file exists,
-    /// [`StoreError::Create`] when the folder cannot be made, and
-    /// [`StoreError::Canvas`] when the new file cannot be written.
+    /// [`StoreError::Create`] when the folder cannot be made or the new file
+    /// cannot be moved into place, and [`StoreError::Canvas`] when the new
+    /// file cannot be written.
     pub fn create(&self, name: &str) -> Result<PathBuf, StoreError> {
         let path = target_in(&self.root, name)?;
         std::fs::create_dir_all(&self.root).map_err(|source| StoreError::Create {
             path: self.root.clone(),
             source,
         })?;
-        if path.exists() {
-            return Err(StoreError::NameTaken(path));
+        // Write the empty canvas beside the target, then move it in without
+        // replacing a file that appeared in between. No half-written or empty
+        // canvas is ever visible under the name.
+        let temp = tarragon_canvas::temp_path(&path);
+        if let Err(error) = tarragon_canvas::save(&Canvas::default(), &temp) {
+            let _ = std::fs::remove_file(&temp);
+            return Err(error.into());
         }
-        tarragon_canvas::save(&Canvas::default(), &path)?;
+        if let Err(failed) = fileops::move_without_replace(&temp, &path) {
+            let _ = std::fs::remove_file(&temp);
+            if failed.source.kind() == std::io::ErrorKind::AlreadyExists {
+                return Err(StoreError::NameTaken(path));
+            }
+            return Err(StoreError::Create {
+                path,
+                source: failed.source,
+            });
+        }
         Ok(path)
     }
 
     /// Rename the canvas at `path` to `new_name`, keeping its folder.
     ///
-    /// A file another process puts at the target between the check and the
-    /// move is replaced.
+    /// The move never replaces a file at the target, except on a file system
+    /// without hard links, where it checks first and a file that appears in
+    /// between is replaced.
     ///
     /// # Errors
     ///
@@ -248,13 +264,16 @@ impl CanvasStore {
         if target == path {
             return Ok(path.to_path_buf());
         }
-        if target.exists() {
-            return Err(StoreError::NameTaken(target));
-        }
-        std::fs::rename(path, &target).map_err(|source| StoreError::Rename {
-            from: path.to_path_buf(),
-            to: target.clone(),
-            source,
+        crate::fileops::move_without_replace(path, &target).map_err(|failed| {
+            if failed.source.kind() == std::io::ErrorKind::AlreadyExists {
+                StoreError::NameTaken(target.clone())
+            } else {
+                StoreError::Rename {
+                    from: path.to_path_buf(),
+                    to: target.clone(),
+                    source: failed.source,
+                }
+            }
         })?;
         self.replace_in_list(path, &target, "rename");
         Ok(target)
@@ -262,21 +281,35 @@ impl CanvasStore {
 
     /// Copy the canvas at `path` beside it as "name copy", "name copy 2", ...
     ///
-    /// A file another process puts at the copy name between the check and the
-    /// copy is replaced.
+    /// The copy never replaces a file: when another process takes the chosen
+    /// name first, the next free name is used.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError::Copy`] when the copy fails.
     pub fn duplicate(&self, path: &Path) -> Result<PathBuf, StoreError> {
-        let target = copy_path(path);
-        copy_atomic(path, &target).map_err(|source| StoreError::Copy {
-            from: path.to_path_buf(),
-            to: target.clone(),
-            source,
-        })?;
-        self.keep_in_list(&target, "duplicate");
-        Ok(target)
+        // A name taken between the choice and the copy gets the next one; a
+        // few tries are enough, since each one sees the files of the last.
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let target = copy_path(path);
+            match copy_atomic(path, &target) {
+                Ok(()) => {
+                    self.keep_in_list(&target, "duplicate");
+                    return Ok(target);
+                }
+                Err(source)
+                    if source.kind() == std::io::ErrorKind::AlreadyExists && attempt < 3 => {}
+                Err(source) => {
+                    return Err(StoreError::Copy {
+                        from: path.to_path_buf(),
+                        to: target,
+                        source,
+                    });
+                }
+            }
+        }
     }
 
     /// Move the canvas at `path` to the system trash and forget it.
@@ -292,7 +325,7 @@ impl CanvasStore {
         if let Some((failed, source)) = failures.into_iter().next() {
             return Err(StoreError::Trash {
                 path: failed,
-                source,
+                source: Box::new(source),
             });
         }
         self.drop_from_list(path, "delete");

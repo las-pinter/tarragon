@@ -263,3 +263,69 @@ fn a_failed_row_delete_keeps_the_rows_and_the_cache_files() {
         "the rows still point at the cache files, so they stay"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_whose_link_target_is_offline_keeps_its_row_and_cache_files() {
+    let calls = Arc::default();
+    let mut setup = start(TempDir::new(), 2, counting_render(&calls));
+    let folder = setup.dir.sub("pics");
+    open_files(&mut setup, &folder, &["a.png", "b.png"]);
+    let before = stored(&setup.db, &folder);
+    let offline = &before[1];
+    let offline_files = cache_files(offline);
+
+    // The name stays in the listing, but `stat` fails: the link points into a
+    // drive that is not mounted.
+    let offline_path = PathBuf::from(&offline.path);
+    std::fs::remove_file(&offline_path).expect("delete the source");
+    let target = setup.dir.0.join("unmounted").join("b.png");
+    std::os::unix::fs::symlink(&target, &offline_path).expect("link to the offline drive");
+    open_again(&mut setup, &folder, 1);
+
+    let after = stored(&setup.db, &folder);
+    assert_eq!(after.len(), 2, "the offline file keeps its row");
+    assert_eq!(after[1].path, offline.path);
+    assert!(offline_files.iter().all(|file| file.exists()));
+}
+
+#[test]
+fn a_render_that_outlives_its_open_keeps_a_row_for_its_cache_files() {
+    let dir = TempDir::new();
+    let first = dir.sub("first");
+    let second = dir.sub("second");
+    write_png(&first.join("slow.png"), 255);
+    write_png(&second.join("x.png"), 255);
+    let (entered_tx, entered_rx) = crossbeam_channel::unbounded::<()>();
+    let (release_tx, release_rx) = crossbeam_channel::unbounded::<()>();
+    let render: RenderFn = Arc::new(move |path| {
+        if path.file_name().is_some_and(|name| name == "slow.png") {
+            entered_tx.send(()).expect("signal");
+            let _ = release_rx.recv_timeout(WAIT);
+        }
+        Ok(DynamicImage::ImageRgba8(RgbaImage::new(4, 4)))
+    });
+    let mut setup = start(dir, 2, render);
+    setup
+        .pipeline
+        .open_folder(&first)
+        .expect("open the first folder");
+    entered_rx.recv_timeout(WAIT).expect("the render started");
+
+    // A folder switch moves the generation while the render still runs.
+    setup
+        .pipeline
+        .open_folder(&second)
+        .expect("open the second folder");
+    collect(&setup.results, 1);
+    release_tx.send(()).expect("release");
+    setup.pipeline.drain();
+    setup.pipeline.flush();
+
+    let rows = stored(&setup.db, &first);
+    assert_eq!(rows.len(), 1, "the late render keeps its row");
+    assert!(
+        cache_files(&rows[0]).iter().all(|file| file.exists()),
+        "the row names the files the render wrote"
+    );
+}

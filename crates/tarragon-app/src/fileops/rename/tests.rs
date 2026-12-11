@@ -376,3 +376,20 @@ fn a_failed_tier_delete_is_logged_and_the_call_still_succeeds() {
     assert_eq!(result.expect("still Ok"), fx.folder.join("b.png"));
     assert!(tiers[0].exists());
 }
+
+/// A move onto a taken name fails with `AlreadyExists` and leaves both files
+/// as they were.
+#[test]
+fn a_move_never_replaces_the_target() {
+    let dir = TempDir::new();
+    let from = dir.0.join("from.png");
+    let to = dir.0.join("to.png");
+    fs::write(&from, b"moved").expect("write the source");
+    fs::write(&to, b"kept").expect("write the target");
+
+    let failed = move_without_replace(&from, &to).expect_err("the target is taken");
+
+    assert_eq!(failed.source.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&from).expect("read the source"), b"moved");
+    assert_eq!(fs::read(&to).expect("read the target"), b"kept");
+}

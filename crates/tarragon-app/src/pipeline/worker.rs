@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crossbeam_channel::{SendTimeoutError, Sender};
 use image::{DynamicImage, RgbaImage};
-use tarragon_cache::store::{CacheEntry, CacheStore};
+use tarragon_cache::store::{CacheEntry, CacheStore, SourceStamp};
 use tarragon_cache::{full_image_with_cap, image_for_tier_with_cap, thumb_image};
 use tarragon_core::tier::Tier;
 use tarragon_db::repository::ThumbnailWrite;
@@ -17,7 +17,7 @@ use tarragon_render::color::{ColorTagConfig, ColorTags};
 use super::job::{ErrorKind, Job, ThumbError, ThumbResult};
 use super::queue::JobQueue;
 use super::writer::Message;
-use super::{Failures, RenderFn, Repaint, Retried};
+use super::{Counters, Failures, RenderFn, Repaint, Retried};
 use crate::colortags;
 
 /// How long a full channel is waited on before the checks run again.
@@ -35,6 +35,7 @@ pub(super) struct Shared {
     pub(super) rows: Sender<Message>,
     pub(super) repaint: Repaint,
     pub(super) extract: ColorFn,
+    pub(super) counters: Arc<Counters>,
 }
 
 /// The color extraction function. Tests swap it to force a panic.
@@ -58,6 +59,7 @@ pub(super) fn run(shared: &Shared) {
         if job.generation != shared.generation.load(Ordering::Acquire) {
             continue;
         }
+        let job = with_live_stamp(job);
         let asked = asked_count(shared, &job);
         let processed =
             catch_unwind(AssertUnwindSafe(|| process(shared, &job))).unwrap_or_else(|_| {
@@ -91,6 +93,27 @@ pub(super) fn run(shared: &Shared) {
             Sent::Gone => return,
         }
     }
+}
+
+/// Replace the stored stamp of a job that asks for it with the file's own size
+/// and mtime. A changed file loses its known failure, and its cache no longer
+/// counts as fresh, so it renders again. A file that cannot be read keeps the
+/// stored stamp: the library lists rows of files that are gone or offline.
+fn with_live_stamp(mut job: Job) -> Job {
+    if !job.verify_stamp {
+        return job;
+    }
+    if let Some(info) = tarragon_scan::scan::stat_file(&job.path) {
+        let live = SourceStamp {
+            mtime: info.mtime,
+            size: info.size,
+        };
+        if live != job.stamp {
+            job.stamp = live;
+            job.known_failure = None;
+        }
+    }
+    job
 }
 
 /// Remember a permanent failure of the job, or forget the failure of a file
@@ -226,6 +249,9 @@ fn process(shared: &Shared, job: &Job) -> Result<Rendered, ThumbError> {
         .write_all_with_cap(&image, &job.folder, &job.uuid, name, edge_cap)
     {
         Ok(entry) => {
+            // Counted even when the row is later dropped as stale: the files
+            // stay on disk and count toward the size cap.
+            shared.counters.cache_writes.fetch_add(1, Ordering::Relaxed);
             // The row goes first, so a received result means a queued row.
             let _ = shared.rows.send(Message::Row {
                 generation: job.generation,

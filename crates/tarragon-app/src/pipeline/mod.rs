@@ -7,7 +7,9 @@
 //! never touch the database: one writer thread stores the rows they make.
 //! Each open (folder or library) bumps a generation. A job from an older generation is
 //! skipped when a worker takes it, and the consumer drops an older result.
-//! A row from an older generation is dropped by the writer.
+//! A row from an older generation is dropped by the writer when its source is
+//! gone; while the source is there the row is stored, so its cache files keep
+//! an owner.
 //! A render that is already running is not stopped. `drain` drops the queued
 //! jobs and waits for the running ones to end.
 
@@ -150,6 +152,9 @@ pub struct Counters {
     pub found: AtomicU64,
     /// The bytes of the running purge.
     pub purge: PurgeProgress,
+    /// The sources whose tier files a worker wrote to the cache. A change
+    /// means the cache grew, so a size-cap eviction may be due.
+    pub cache_writes: AtomicU64,
 }
 
 /// The receiving end for the UI. It never returns a stale result.
@@ -267,6 +272,7 @@ impl Pipeline {
         let writer_epoch = Arc::clone(&store_epoch);
         let writer_repaint = Arc::clone(&repaint);
         let writer_generation = Arc::clone(&generation);
+        let counters: Arc<Counters> = Arc::default();
 
         let mut pipeline = Self {
             db: Arc::clone(&db),
@@ -280,7 +286,7 @@ impl Pipeline {
             rows: Some(row_tx.clone()),
             workers: Vec::new(),
             writer: None,
-            counters: Arc::default(),
+            counters: Arc::clone(&counters),
             edge_cap: config.cache.edge_cap_handle(),
         };
         // A failed spawn drops `pipeline`, which stops the threads so far.
@@ -308,6 +314,7 @@ impl Pipeline {
             rows: row_tx,
             repaint,
             extract,
+            counters,
         });
         // A thread does not inherit a scoped subscriber, so the workers get
         // the one of the caller. It is the global one in the app.
@@ -365,6 +372,9 @@ impl Pipeline {
                 // The gallery paints the 320 image. A canvas request may have
                 // left a higher tier in the stored job.
                 tier: Tier::Thumb320,
+                // A reload serves what the first render stored, which a
+                // verified job already rendered from the live file.
+                verify_stamp: false,
                 ..job.clone()
             })
             .collect();
@@ -440,6 +450,8 @@ impl Pipeline {
             colors: None,
             needs_colors: false,
             tier,
+            // The stamp was just read from the file.
+            verify_stamp: false,
         };
         self.jobs.insert(path, job.clone());
         self.queue.request(vec![job]);
@@ -513,6 +525,13 @@ impl Pipeline {
     #[must_use]
     pub fn counters(&self) -> Arc<Counters> {
         Arc::clone(&self.counters)
+    }
+
+    /// True when no render waits or runs, so the cache grows no more until a
+    /// new request.
+    #[must_use]
+    pub fn is_quiet(&self) -> bool {
+        self.queue.is_quiet()
     }
 
     /// Drop every queued job and wait until no worker is rendering.

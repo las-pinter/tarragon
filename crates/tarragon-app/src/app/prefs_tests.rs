@@ -141,6 +141,22 @@ fn the_full_tier_cap_defaults_agree() {
 }
 
 #[test]
+fn the_app_fallback_defaults_match_the_settings() {
+    use tarragon_db::settings::SettingKind;
+    let SettingKind::Int { default, .. } = SettingKey::MaxMultiPreview.kind() else {
+        panic!("the multi-preview cap is not an integer setting");
+    };
+    assert_eq!(
+        usize::try_from(default).expect("the default fits in usize"),
+        DEFAULT_MULTI_PREVIEW
+    );
+    let SettingKind::Int { default, .. } = SettingKey::CacheSizeCapGb.kind() else {
+        panic!("the cache cap is not an integer setting");
+    };
+    assert_eq!(default, DEFAULT_CACHE_CAP_GB);
+}
+
+#[test]
 fn ok_with_colour_tags_off_removes_the_swatch_row_at_once() {
     let mut rig = Rig::new(&[], &[], 9);
     assert!(rig.swatches() > 0);

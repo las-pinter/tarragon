@@ -50,11 +50,44 @@ jobs:
           mkdir -p notices
           cargo about generate --locked --fail -m crates/tarragon-app/Cargo.toml \
             about.hbs -o notices/THIRD-PARTY-LICENSES.html
+      # Relative links do not resolve inside a zip. The packaged README links
+      # to the files of the commit it was built from; LICENSE ships beside it.
+      - name: Write the packaged README
+        shell: python3 {0}
+        run: |
+          import os, re, sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          raw = f"https://raw.githubusercontent.com/{repo}/{sha}/"
+          blob = f"https://github.com/{repo}/blob/{sha}/"
+          # LICENSE ships in the zip, so its link stays relative.
+          keep = ("http://", "https://", "#", "LICENSE")
+
+          def absolute(base):
+              def fix(match):
+                  url = match.group(2)
+                  if url.startswith(keep):
+                      return match.group(0)
+                  return match.group(1) + base + url + match.group(3)
+              return fix
+
+          text = open("README.md", encoding="utf-8").read()
+          text = re.sub(r'((?:src|srcset)=")([^"]+)(")', absolute(raw), text)
+          text = re.sub(r"(!\[[^\]]*\]\()([^)\s]+)(\))", absolute(raw), text)
+          text = re.sub(r"((?<!!)\[[^\]]*\]\()([^)\s]+)(\))", absolute(blob), text)
+          found = re.findall(r'(?:src|srcset)="([^"]+)"|\]\(([^)\s]+)\)', text)
+          left = [url for pair in found for url in pair if url and not url.startswith(keep)]
+          if left:
+              sys.exit(f"relative links left: {left}")
+          open("notices/README.md", "w", encoding="utf-8").write(text)
       - name: Upload the notice
         uses: actions/upload-artifact@v7
         with:
           name: third-party-licenses
-          path: notices/THIRD-PARTY-LICENSES.html
+          path: |
+            notices/THIRD-PARTY-LICENSES.html
+            notices/README.md
           if-no-files-found: error
 
   build:
@@ -195,7 +228,7 @@ jobs:
           rm -rf dist
           mkdir -p "dist/$name/data"
           cp "$BINARY" "dist/$name/tarragon"
-          cp README.md LICENSE notices/THIRD-PARTY-LICENSES.html "dist/$name/"
+          cp notices/README.md LICENSE notices/THIRD-PARTY-LICENSES.html "dist/$name/"
           chmod 755 "dist/$name/tarragon" "dist/$name/data"
           chmod 644 "dist/$name/README.md" "dist/$name/LICENSE" "dist/$name/THIRD-PARTY-LICENSES.html"
           (cd dist && zip -r -X "$name.zip" "$name")
@@ -285,7 +318,7 @@ jobs:
           Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path "dist/$name/data" | Out-Null
           Copy-Item 'target\release\tarragon.exe' "dist/$name/tarragon.exe"
-          Copy-Item README.md, LICENSE, notices/THIRD-PARTY-LICENSES.html "dist/$name/"
+          Copy-Item notices/README.md, LICENSE, notices/THIRD-PARTY-LICENSES.html "dist/$name/"
           # bsdtar keeps the empty data folder; Compress-Archive drops it.
           Push-Location dist
           tar -a -c -f "$name.zip" "$name"

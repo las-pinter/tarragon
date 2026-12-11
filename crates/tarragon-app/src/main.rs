@@ -100,15 +100,7 @@ fn main() -> ExitCode {
     }
     let outcome = logging::with_stderr(offset, || {
         let outcome = instance::acquire(&db_path, folder.as_deref());
-        match &outcome {
-            instance::Outcome::Forwarded => {
-                tracing::info!("another instance is running; handed this start to it");
-            }
-            instance::Outcome::Unguarded(reason) => {
-                tracing::warn!("starting without a single-instance guard: {reason}");
-            }
-            instance::Outcome::Primary(_) => {}
-        }
+        log_start(&outcome);
         outcome
     });
     let mut unguarded = None;
@@ -116,6 +108,12 @@ fn main() -> ExitCode {
         instance::Outcome::Primary(guard) => Some(Arc::new(guard)),
         // A second start ends here, before it touches the log or the database.
         instance::Outcome::Forwarded => return ExitCode::SUCCESS,
+        // Started from a launcher, the user sees no stderr, so say it in a
+        // message box. Without one (no zenity on Linux) the stderr line stays.
+        instance::Outcome::Unanswered(_) => {
+            show_unanswered_message();
+            return ExitCode::FAILURE;
+        }
         instance::Outcome::Unguarded(reason) => {
             unguarded = Some(reason);
             None
@@ -183,4 +181,33 @@ fn report(logger_installed: bool, message: &str) {
         // No logger is running, so stderr is the only way to tell the user.
         eprintln!("tarragon: {message}");
     }
+}
+
+/// Log what the single-instance check found.
+fn log_start(outcome: &instance::Outcome) {
+    match outcome {
+        instance::Outcome::Forwarded => {
+            tracing::info!("another instance is running; handed this start to it");
+        }
+        instance::Outcome::Unanswered(reason) => {
+            tracing::error!("another instance is running but does not answer: {reason}");
+        }
+        instance::Outcome::Unguarded(reason) => {
+            tracing::warn!("starting without a single-instance guard: {reason}");
+        }
+        instance::Outcome::Primary(_) => {}
+    }
+}
+
+/// Tell the user that the running instance does not answer.
+fn show_unanswered_message() {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title("Tarragon")
+        .set_description(
+            "Tarragon is already running but does not respond. \
+             Wait for it, or close it and start Tarragon again.",
+        )
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
 }

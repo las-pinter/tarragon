@@ -42,8 +42,11 @@ pub enum Outcome {
     /// This process is the first one. Keep the guard until the end.
     Primary(Guard),
     /// Another instance runs. It was asked to open the folder or to show its
-    /// window, or the ask failed and was logged.
+    /// window, and it answered.
     Forwarded,
+    /// Another instance holds the lock but did not answer in time. The text
+    /// says why the last try failed.
+    Unanswered(String),
     /// The guard could not be set up. The app runs without one.
     Unguarded(String),
 }
@@ -280,10 +283,7 @@ fn acquire_with<T: Transport>(layout: &Layout, folder: Option<&Path>) -> Outcome
             match transport::forward::<T>(layout, &lock, sendable(folder)) {
                 Forwarded::Sent => Outcome::Forwarded,
                 Forwarded::TookLock => start::<T>(layout, lock),
-                Forwarded::Failed(error) => {
-                    tracing::warn!("cannot hand this start to the running instance: {error}");
-                    Outcome::Forwarded
-                }
+                Forwarded::Failed(error) => Outcome::Unanswered(error.to_string()),
             }
         }
         Err(TryLockError::Error(error)) => {

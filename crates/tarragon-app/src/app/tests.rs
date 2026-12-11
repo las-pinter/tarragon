@@ -22,7 +22,9 @@ fn app_with_pending_request(dir: &TempDir) -> App {
     let guard = match instance::acquire_under(&db_path, None, &dir.0) {
         Outcome::Primary(guard) => guard,
         Outcome::Forwarded => panic!("expected a primary guard, got Forwarded"),
-        Outcome::Unguarded(reason) => panic!("expected a primary guard: {reason}"),
+        Outcome::Unanswered(reason) | Outcome::Unguarded(reason) => {
+            panic!("expected a primary guard: {reason}")
+        }
     };
     let (_filter, control) = LogControl::new_filter();
     let app = App::open(

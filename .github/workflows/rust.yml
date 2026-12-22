@@ -15,6 +15,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The macOS jobs are in macos.yml, so a missing macOS runner cannot fail this run.
 jobs:
   gates:
     name: Gates (ubuntu)
@@ -63,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -81,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -89,7 +90,7 @@ jobs:
         run: rustup toolchain install --profile minimal
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
-      # The Linux gates never compile the Windows and macOS code paths.
+      # The Linux gates never compile the Windows code paths.
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
       # One process per test, as on Linux: a test that swaps the panic hook

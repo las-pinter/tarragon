@@ -206,6 +206,66 @@ fn a_divider_key_with_a_bad_signature_leaves_the_record_key() {
 }
 
 #[test]
+fn a_divider_key_on_a_plain_layer_leaves_the_record_key() {
+    let mut spec = DocumentSpec::new(2, 2, 8, 3);
+    spec.layers
+        .push(LayerSpec::opaque((0, 0, 2, 2), [100, 100, 100]));
+    let mut block = 0u32.to_be_bytes().to_vec();
+    block.extend_from_slice(b"8BIMmul ");
+    let top = LayerSpec::opaque((0, 0, 2, 2), [50, 50, 50]);
+    spec.layers.push(top.with_block(*b"lsct", block));
+    let region = composite_bytes(build_psd(&spec));
+    assert_eq!(sample_rgba8(&region, 0, 0), [50, 50, 50, 255]);
+}
+
+/// A half-transparent (100,100,100) background under a pass-through group at
+/// opacity 128. The group holds one (200,200,200) child over the left pixel.
+fn half_opacity_group_over_half_alpha() -> DocumentSpec {
+    let mut spec = DocumentSpec::new(2, 1, 8, 3);
+    spec.layers
+        .push(LayerSpec::with_alpha((0, 0, 1, 2), [100, 100, 100, 128]));
+    spec.layers.push(LayerSpec::group_marker(3, *b"pass"));
+    spec.layers
+        .push(LayerSpec::opaque((0, 0, 1, 1), [200, 200, 200]));
+    let mut close = LayerSpec::group_marker(1, *b"pass");
+    close.opacity = 128;
+    spec.layers.push(close);
+    spec
+}
+
+#[test]
+fn a_half_opacity_pass_through_group_keeps_the_pixels_it_does_not_cover() {
+    let region = composite_bytes(build_psd(&half_opacity_group_over_half_alpha()));
+    assert_eq!(sample_rgba8(&region, 1, 0), [100, 100, 100, 128]);
+}
+
+#[test]
+fn a_half_opacity_pass_through_group_mixes_by_alpha_over_a_soft_backdrop() {
+    let region = composite_bytes(build_psd(&half_opacity_group_over_half_alpha()));
+    // With m = a = 128/255, the alpha is a + m(1-a) = 0.752, which is 192.
+    // The color is (100a(1-m) + 200m) / 0.752 = 125.4 / 0.752 = 166.8.
+    assert_eq!(sample_rgba8(&region, 0, 0), [167, 167, 167, 192]);
+}
+
+#[test]
+fn a_nested_pass_through_group_applies_its_own_opacity() {
+    let mut spec = DocumentSpec::new(2, 2, 8, 3);
+    spec.layers
+        .push(LayerSpec::opaque((0, 0, 2, 2), [40, 40, 40]));
+    spec.layers.push(LayerSpec::group_marker(3, *b"pass"));
+    spec.layers.push(LayerSpec::group_marker(3, *b"pass"));
+    spec.layers
+        .push(LayerSpec::opaque((0, 0, 2, 2), [200, 200, 200]));
+    let mut inner = LayerSpec::group_marker(1, *b"pass");
+    inner.opacity = 128;
+    spec.layers.push(inner);
+    spec.layers.push(LayerSpec::group_marker(1, *b"pass"));
+    let region = composite_bytes(build_psd(&spec));
+    // 40 + 160 * 128/255 = 120.3.
+    assert_eq!(sample_rgba8(&region, 0, 0), [120, 120, 120, 255]);
+}
+
+#[test]
 fn a_clipping_layer_is_restricted_to_the_base_alpha() {
     // Base: opaque color with alpha 128 on the left pixel and 0 on the right.
     // The clip layer covers both pixels, but the right pixel must stay clear.

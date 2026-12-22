@@ -519,9 +519,10 @@ impl Compositor {
 
     /// Apply a pass-through group source over the backdrop.
     ///
-    /// The group color is blended with the existing backdrop instead of an
-    /// isolated buffer. The planes update in place, because each pixel reads
-    /// only its own old values.
+    /// The group color already holds the backdrop, so the result is a mix of
+    /// the backdrop and the group by `mask`, weighted by alpha. `alpha` is the
+    /// alpha the group adds, with the mask applied. The planes update in
+    /// place, because each pixel reads only its own old values.
     fn apply_passthrough_source(
         &mut self,
         color: &[f32],
@@ -530,19 +531,22 @@ impl Compositor {
         mask: &[f32],
     ) {
         for index in 0..self.count {
-            let previous_shape = self.shape_g[index];
-            let new_shape = union(previous_shape, shape[index]);
-            let new_alpha_g = union(self.alpha_g[index], alpha[index]);
-            self.shape_g[index] = new_shape;
-            self.alpha_g[index] = new_alpha_g;
-            self.alpha[index] = union(self.alpha_0[index], new_alpha_g);
+            self.shape_g[index] = union(self.shape_g[index], shape[index]);
+            self.alpha_g[index] = union(self.alpha_g[index], alpha[index]);
+            let previous = self.alpha[index];
+            let out_alpha = union(self.alpha_0[index], self.alpha_g[index]);
+            self.alpha[index] = out_alpha;
+            if out_alpha <= 0.0 {
+                // The ratio is not finite, so use white.
+                self.color[index * 3..index * 3 + 3].fill(1.0);
+                continue;
+            }
+            let backdrop_weight = previous * (1.0 - mask[index]);
+            let group_weight = previous * mask[index] + alpha[index] * (1.0 - previous);
             for channel in 0..3 {
                 let slot = index * 3 + channel;
-                let numerator = color[slot] * mask[index] * (1.0 - previous_shape)
-                    + self.color[slot] * previous_shape;
-                let support = safe_div(numerator, new_shape).clamp(0.0, 1.0);
-                let value = color[slot] * mask[index] + (1.0 - mask[index]) * support;
-                self.color[slot] = value.clamp(0.0, 1.0);
+                let numerator = self.color[slot] * backdrop_weight + color[slot] * group_weight;
+                self.color[slot] = (numerator / out_alpha).clamp(0.0, 1.0);
             }
         }
     }

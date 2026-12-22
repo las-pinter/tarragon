@@ -165,6 +165,46 @@ fn an_isolated_group_blends_onto_a_transparent_buffer() {
     assert_eq!(sample_rgba8(&region, 0, 0), [50, 50, 50, 255]);
 }
 
+/// Background (100,100,100) under a group with one multiply child (50,50,50).
+/// The group record says `record`; its long section divider block says
+/// `divider` after `signature`.
+fn group_with_a_divider_blend(
+    record: [u8; 4],
+    signature: [u8; 4],
+    divider: [u8; 4],
+) -> DocumentSpec {
+    let mut spec = DocumentSpec::new(2, 2, 8, 3);
+    spec.layers
+        .push(LayerSpec::opaque((0, 0, 2, 2), [100, 100, 100]));
+    spec.layers.push(LayerSpec::group_marker(3, *b"norm"));
+    let mut child = LayerSpec::opaque((0, 0, 2, 2), [50, 50, 50]);
+    child.blend = *b"mul ";
+    spec.layers.push(child);
+    let mut close = LayerSpec::group_marker(2, record);
+    close.section = None;
+    let mut block = 2u32.to_be_bytes().to_vec();
+    block.extend_from_slice(&signature);
+    block.extend_from_slice(&divider);
+    spec.layers.push(close.with_block(*b"lsct", block));
+    spec
+}
+
+#[test]
+fn a_pass_through_key_in_the_divider_wins_over_a_normal_record_key() {
+    let spec = group_with_a_divider_blend(*b"norm", *b"8BIM", *b"pass");
+    let region = composite_bytes(build_psd(&spec));
+    // The child multiplies with the backdrop: 100*50/255 = 19.6.
+    assert_eq!(sample_rgba8(&region, 0, 0), [20, 20, 20, 255]);
+}
+
+#[test]
+fn a_divider_key_with_a_bad_signature_leaves_the_record_key() {
+    let spec = group_with_a_divider_blend(*b"norm", *b"XXXX", *b"pass");
+    let region = composite_bytes(build_psd(&spec));
+    // The group stays isolated, so the child keeps its own color.
+    assert_eq!(sample_rgba8(&region, 0, 0), [50, 50, 50, 255]);
+}
+
 #[test]
 fn a_clipping_layer_is_restricted_to_the_base_alpha() {
     // Base: opaque color with alpha 128 on the left pixel and 0 on the right.

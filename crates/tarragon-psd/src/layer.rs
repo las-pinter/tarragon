@@ -199,7 +199,8 @@ pub struct LayerRecord {
     pub bounds: LayerBounds,
     /// The layer channels, in file order.
     pub channels: Vec<ChannelInfo>,
-    /// The four blend-mode key bytes, for example `norm`.
+    /// The four blend-mode key bytes, for example `norm`. For a group, the key
+    /// of its section divider wins over the key of the record.
     pub blend_key: [u8; 4],
     /// The opacity, 0 to 255.
     pub opacity: u8,
@@ -415,6 +416,13 @@ pub(crate) fn read_layer_record(
             channel.bounds = real.bounds;
         }
     }
+
+    // Photoshop can write `norm` in the record of a pass-through group. The
+    // divider then holds the real mode.
+    let blend_key = match parsed.section {
+        Some(section) if section.closes_group() => parsed.section_blend.unwrap_or(blend_key),
+        _ => blend_key,
+    };
 
     options.check()?;
     Ok(LayerRecord {

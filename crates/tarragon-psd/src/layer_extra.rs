@@ -7,7 +7,8 @@ use crate::effects_legacy::parse_legacy_effects;
 use crate::effects_parse::parse_object_effects;
 use crate::error::PsdError;
 use crate::layer::{
-    BlendingRanges, LayerBounds, LayerMask, LayerSection, RealMask, validate_layer_bounds,
+    BLEND_SIGNATURE, BlendingRanges, LayerBounds, LayerMask, LayerSection, RealMask,
+    validate_layer_bounds,
 };
 use crate::layer_blocks::read_tagged_block;
 use crate::model::PsdVersion;
@@ -48,6 +49,8 @@ pub(crate) struct LayerExtra {
     pub(crate) name: String,
     /// The layer section divider.
     pub(crate) section: Option<LayerSection>,
+    /// The group blend key of the section divider, when it carries one.
+    pub(crate) section_blend: Option<[u8; 4]>,
     /// The fill opacity, 0 to 255.
     pub(crate) fill_opacity: u8,
     /// The parsed layer content.
@@ -80,6 +83,7 @@ pub(crate) fn read_layer_extra(
             blocks.name
         },
         section: blocks.section,
+        section_blend: blocks.section_blend,
         fill_opacity: blocks.fill_opacity,
         content: blocks.content,
         has_vector_mask: blocks.has_vector_mask,
@@ -276,6 +280,8 @@ struct ExtraBlocks {
     name: String,
     /// The section divider, when present.
     section: Option<LayerSection>,
+    /// The group blend key of the section divider, when it carries one.
+    section_blend: Option<[u8; 4]>,
     /// The fill opacity, 0 to 255. Defaults to 255 when absent.
     fill_opacity: u8,
     /// The parsed layer content.
@@ -296,6 +302,7 @@ fn read_extra_blocks(
 ) -> Result<ExtraBlocks, PsdError> {
     let mut name = String::new();
     let mut section = None;
+    let mut section_blend = None;
     let mut fill_opacity = 255;
     let mut content = LayerContent::Pixels;
     let mut has_vector_mask = false;
@@ -321,6 +328,7 @@ fn read_extra_blocks(
             section = Some(LayerSection::from_code(u32::from_be_bytes([
                 block[0], block[1], block[2], block[3],
             ])));
+            section_blend = divider_blend_key(block);
         } else if VECTOR_MASK_KEYS.contains(&&key) {
             has_vector_mask = true;
             // The first valid block wins when both keys are present.
@@ -376,12 +384,20 @@ fn read_extra_blocks(
     Ok(ExtraBlocks {
         name,
         section,
+        section_blend,
         fill_opacity,
         content,
         has_vector_mask,
         vector_mask,
         effects,
     })
+}
+
+/// Read the blend key of a section divider block: the divider code, then the
+/// blend signature and the key. The short form holds the code only.
+fn divider_blend_key(block: &[u8]) -> Option<[u8; 4]> {
+    let key = block.get(4..12)?.strip_prefix(BLEND_SIGNATURE)?;
+    key.try_into().ok()
 }
 
 /// Read the padded Pascal string layer name.

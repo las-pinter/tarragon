@@ -34,10 +34,12 @@ The host release binary lands at `target/release/tarragon`.
 
 Windows and macOS run `cargo build --release` and `cargo nextest run`. Every
 CI test step uses the `ci` nextest profile, so a run reports every failing
-test, not only the first. Two workflows exist:
+test, not only the first. Three workflows exist:
 
-- `.github/workflows/rust.yml` runs the gates, the Windows and macOS builds,
+- `.github/workflows/rust.yml` runs the gates, the Windows build and tests,
   and the PSD jobs.
+- `.github/workflows/macos.yml` runs the macOS build and tests. It is separate
+  and does not block a merge, because GitHub often has no free macOS runner.
 - `.github/workflows/release-linux.yml` (displayed as Release) builds the
   Linux, Windows, and macOS packages, checks the Linux package on old distros
   and on Arch Linux, and, on a tag only, makes a draft release.

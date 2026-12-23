@@ -19,6 +19,18 @@ fn not_maximized_sets_the_flag_off_and_keeps_the_default_size() {
     assert_eq!(view.position, None);
 }
 
+#[test]
+fn the_window_carries_the_app_id_and_the_square_icon() {
+    let view = viewport_for("T", false);
+    assert_eq!(view.app_id.as_deref(), Some("tarragon"));
+    let icon = view.icon.expect("the icon decodes");
+    assert_eq!((icon.width, icon.height), (128, 128));
+    // The corners are clear and the tall leaf is drawn.
+    assert_eq!(icon.rgba[3], 0);
+    let leaf = (64 * 128 + 74) * 4;
+    assert_eq!(icon.rgba[leaf..leaf + 4], [0xe0, 0x65, 0x40, 0xff]);
+}
+
 fn maximized_info(maximized: Option<bool>) -> ViewportInfo {
     ViewportInfo {
         maximized,

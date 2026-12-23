@@ -19,7 +19,7 @@ fn run_with(renderer: Renderer, app: App) -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "tarragon",
+        window::APP_ID,
         options,
         Box::new(move |cc| {
             tarragon_ui::apply_theme(&cc.egui_ctx);

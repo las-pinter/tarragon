@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use tarragon_ui::update_bar::UpdateNotice;
 
 use super::preview_tests::Rig;
-use super::updates::{LAST_CHECK_KEY, now};
+use super::updates::{LAST_CHECK_KEY, LATEST_KEY, LOOK_INTERVAL, now};
 use super::*;
 use crate::install::tests::Home;
 use crate::update::tests::apply::{NEW, damaged_release, good_release};
@@ -81,6 +81,19 @@ impl Copy {
 
     fn last_check(&self) -> Option<String> {
         self.rig.app.db.setting(LAST_CHECK_KEY).expect("read")
+    }
+
+    /// Store that a check named `version` a minute ago.
+    fn remember(&self, version: &str) {
+        self.set_last_check(now() - 60);
+        let db = &self.rig.app.db;
+        db.set_setting(LATEST_KEY, version).expect("write");
+    }
+
+    /// Let the time pass after which an open window considers a check.
+    fn pass_look_interval(&mut self) {
+        self.rig.app.updates.next_look = None;
+        self.settle();
     }
 
     fn set_last_check(&self, time: u64) {
@@ -249,6 +262,107 @@ fn a_version_the_user_went_back_from_is_offered_only_on_request() {
 fn a_version_that_a_terminal_installed_offers_the_restart() {
     let mut copy = Copy::new(good_release(), true);
     copy.home.install(NEW, None).expect("install");
+    copy.settle();
+    assert_eq!(copy.notice(), Some(ready()));
+}
+
+#[test]
+fn an_open_window_checks_again_after_a_day() {
+    let mut copy = Copy::new(good_release(), true);
+    copy.set_last_check(now() - 60);
+    copy.settle();
+    assert_eq!(copy.notice(), None);
+
+    copy.set_last_check(now() - 24 * 60 * 60);
+    copy.pass_look_interval();
+    assert_eq!(copy.notice(), Some(available(true)));
+}
+
+#[test]
+fn an_idle_window_wakes_up_for_the_next_look() {
+    let mut copy = Copy::new(good_release(), true);
+    copy.settle();
+    let delays = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = delays.clone();
+    copy.rig.ctx.set_request_repaint_callback(move |info| {
+        seen.lock().expect("lock").push(info.delay);
+    });
+    // The first frames still animate and ask for the next one at once.
+    for _ in 0..50 {
+        copy.rig.frame(Vec::new());
+    }
+    let delays = delays.lock().expect("lock");
+    let woken = |delay: &Duration| *delay <= LOOK_INTERVAL && *delay + LIMIT > LOOK_INTERVAL;
+    assert!(delays.iter().any(woken), "{delays:?}");
+}
+
+#[test]
+fn a_found_version_is_offered_at_the_next_start_without_a_new_check() {
+    let mut copy = Copy::new(good_release(), true);
+    copy.settle();
+    let found = copy.rig.app.db.setting(LATEST_KEY).expect("read");
+    assert_eq!(found.as_deref(), Some(NEW));
+
+    // Port 9 answers nobody.
+    let source = Source::local("http://127.0.0.1:9").expect("a source");
+    let mut next = Copy::new(source, true);
+    next.remember(NEW);
+    next.settle();
+    assert_eq!(next.notice(), Some(available(true)));
+}
+
+#[test]
+fn a_remembered_version_that_is_not_newer_gives_no_bar() {
+    for version in [env!("CARGO_PKG_VERSION"), "0.0.1", "nonsense"] {
+        let mut copy = Copy::new(good_release(), true);
+        copy.remember(version);
+        copy.settle();
+        assert_eq!(copy.notice(), None, "{version}");
+    }
+}
+
+#[test]
+fn the_switch_also_hides_a_remembered_version() {
+    let mut copy = Copy::new(good_release(), true);
+    copy.remember(NEW);
+    Settings::new(&copy.rig.app.db)
+        .set(SettingKey::UpdateCheck, SettingValue::Bool(false))
+        .expect("turn it off");
+    copy.settle();
+    assert_eq!(copy.notice(), None);
+}
+
+#[test]
+fn later_hides_the_bar_until_the_user_asks_or_starts_again() {
+    let mut copy = Copy::new(good_release(), true);
+    copy.settle();
+    copy.press("Later");
+    copy.set_last_check(now() - 24 * 60 * 60);
+    copy.pass_look_interval();
+    assert_eq!(copy.notice(), None);
+
+    copy.open_updates_page();
+    copy.press("Check now");
+    assert_eq!(copy.notice(), Some(available(true)));
+}
+
+#[test]
+fn a_withdrawn_release_takes_its_bar_away() {
+    let mut copy = Copy::new(naming(env!("CARGO_PKG_VERSION")), true);
+    copy.remember(NEW);
+    copy.set_last_check(now() - 24 * 60 * 60);
+    copy.settle();
+    assert_eq!(copy.notice(), None);
+}
+
+#[test]
+fn a_click_on_update_counts_while_a_check_runs() {
+    let mut copy = Copy::new(good_release(), true);
+    copy.remember(NEW);
+    copy.settle();
+    let ctx = copy.rig.ctx.clone();
+    copy.rig.app.check_for_update(&ctx, false);
+    copy.rig.app.start_update(&ctx);
     copy.settle();
     assert_eq!(copy.notice(), Some(ready()));
 }

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{Context, ViewportCommand};
 use tarragon_db::settings::{SettingKey, SettingValue, Settings};
@@ -15,8 +15,13 @@ use crate::update::{RELEASES_PAGE, UpdateError, Updater, Version};
 
 /// The settings key of the last answered check, in seconds since 1970.
 pub(super) const LAST_CHECK_KEY: &str = "update_last_check";
-/// The time between two checks at the start, in seconds.
+/// The settings key of the version the last answered check named.
+pub(super) const LATEST_KEY: &str = "update_latest";
+/// The time between two answered checks, in seconds.
 const CHECK_INTERVAL: u64 = 24 * 60 * 60;
+/// How often an open window considers a check. A check that got no answer is
+/// repeated after this time.
+pub(super) const LOOK_INTERVAL: Duration = Duration::from_hours(1);
 
 /// What the update thread reports.
 enum Message {
@@ -35,12 +40,12 @@ pub(super) struct Updates {
     pub(super) updater: Option<Updater>,
     /// The reports of the running thread.
     inbox: Option<Receiver<Message>>,
-    /// The version the bar offers.
+    /// The version the bar told about last. It stays when the user hides the bar.
     found: Option<Version>,
     /// Whether the user asked for the running check.
     asked: bool,
-    /// Whether the check at the start was considered.
-    started: bool,
+    /// When to consider a check again. Without it the next frame does.
+    pub(super) next_look: Option<Instant>,
 }
 
 impl Updates {
@@ -57,17 +62,10 @@ impl App {
         self
     }
 
-    /// Start the daily check, take the reports of the update thread, and act
+    /// Run the daily check, take the reports of the update thread, and act
     /// on the buttons of the bar.
     pub(super) fn apply_updates(&mut self, ctx: &Context) {
-        if !self.updates.started {
-            self.updates.started = true;
-            // A measured or automatic run must not wait on a network.
-            let quiet = self.close_when_loaded || self.perf.is_some();
-            if !quiet && self.check_is_due() {
-                self.check_for_update(ctx, false);
-            }
-        }
+        self.look_for_update(ctx);
         while let Some(message) = self.next_message() {
             self.take_message(message);
             ctx.request_repaint();
@@ -87,13 +85,44 @@ impl App {
         }
     }
 
-    /// Whether the setting is on and the last answer is a day old. A clock
-    /// that went back counts as due.
-    fn check_is_due(&self) -> bool {
-        let on = Settings::new(&self.db).get(SettingKey::UpdateCheck);
-        if !matches!(on, Ok(SettingValue::Bool(true))) {
-            return false;
+    /// At the start and then once per [`LOOK_INTERVAL`], tell about the version
+    /// an earlier check found, and start the daily check when it is due.
+    fn look_for_update(&mut self, ctx: &Context) {
+        // A measured or automatic run must not wait on a network.
+        if self.updates.updater.is_none() || self.close_when_loaded || self.perf.is_some() {
+            return;
         }
+        let now = Instant::now();
+        if let Some(next) = self.updates.next_look
+            && now < next
+        {
+            // A window that nobody touches draws no frame by itself.
+            ctx.request_repaint_after(next - now);
+            return;
+        }
+        self.updates.next_look = Some(now + LOOK_INTERVAL);
+        ctx.request_repaint_after(LOOK_INTERVAL);
+        let on = Settings::new(&self.db).get(SettingKey::UpdateCheck);
+        if self.updates.working() || !matches!(on, Ok(SettingValue::Bool(true))) {
+            return;
+        }
+        if let Some(latest) = self.remembered_version() {
+            self.show_latest(latest, false);
+        }
+        if self.check_is_due() {
+            self.check_for_update(ctx, false);
+        }
+    }
+
+    /// The version an earlier check named, when it is newer than this program.
+    fn remembered_version(&self) -> Option<Version> {
+        let latest = self.db.setting(LATEST_KEY).ok().flatten()?.parse().ok()?;
+        Version::own().filter(|own| latest > *own).map(|_| latest)
+    }
+
+    /// Whether the last answer is a day old. A clock that went back counts as
+    /// due.
+    fn check_is_due(&self) -> bool {
         let last = self
             .db
             .setting(LAST_CHECK_KEY)
@@ -124,14 +153,15 @@ impl App {
     }
 
     /// Download and install the version the bar offers, on a thread.
-    fn start_update(&mut self, ctx: &Context) {
+    pub(super) fn start_update(&mut self, ctx: &Context) {
         let (Some(updater), Some(version)) = (self.updates.updater.clone(), self.updates.found)
         else {
             return;
         };
-        if self.updates.working() {
+        if let Some(UpdateNotice::Working { .. }) = self.shell.update_notice() {
             return;
         }
+        // A check that still runs loses its inbox here, so the click counts.
         self.show_progress(version, None);
         self.run_update_work(ctx, move |send| {
             let mut shown = None;
@@ -195,10 +225,12 @@ impl App {
     fn take_message(&mut self, message: Message) {
         match message {
             Message::Checked(Ok(latest)) => {
-                if let Err(error) = self.db.set_setting(LAST_CHECK_KEY, &now().to_string()) {
-                    tracing::warn!("cannot save the time of the update check: {error}");
+                let (time, version) = (now().to_string(), latest.to_string());
+                let answer = [(LAST_CHECK_KEY, &*time), (LATEST_KEY, &*version)];
+                if let Err(error) = self.db.set_settings(&answer) {
+                    tracing::warn!("cannot save the answer of the update check: {error}");
                 }
-                self.show_latest(latest);
+                self.show_latest(latest, self.updates.asked);
             }
             Message::Checked(Err(error)) => {
                 // Often there is just no network, so the bar stays silent.
@@ -224,26 +256,42 @@ impl App {
     }
 
     /// Compare `latest` with this program and tell the user about a newer one.
-    fn show_latest(&mut self, latest: Version) {
+    /// Unless the user `asked`, the bar tells about each version once, so a
+    /// hidden bar stays hidden until the next start.
+    fn show_latest(&mut self, latest: Version, asked: bool) {
         let Some(updater) = &self.updates.updater else {
             return;
         };
         if Version::own().is_none_or(|own| latest <= own) {
             self.set_update_status("This is the latest version.");
+            // The release that the bar offers was withdrawn.
+            if let Some(UpdateNotice::Available { .. }) = self.shell.update_notice() {
+                self.updates.found = None;
+                self.shell.set_update_notice(None);
+            }
         } else if updater.active().is_some_and(|active| active >= latest) {
             // Another window or a terminal installed it already.
-            self.show_ready(latest);
-        } else if updater.skips(latest) && !self.updates.asked {
+            self.set_ready_status(latest);
+            if self.is_news(latest, asked) {
+                self.show_ready(latest);
+            }
+        } else if updater.skips(latest) && !asked {
             self.set_update_status(&format!("Tarragon {latest} is available."));
         } else {
             let installs = updater.installs();
-            self.updates.found = Some(latest);
             self.set_update_status(&format!("Tarragon {latest} is available."));
-            self.shell.set_update_notice(Some(UpdateNotice::Available {
-                version: latest.to_string(),
-                installs,
-            }));
+            if self.is_news(latest, asked) {
+                self.shell.set_update_notice(Some(UpdateNotice::Available {
+                    version: latest.to_string(),
+                    installs,
+                }));
+            }
         }
+    }
+
+    /// Whether the bar must tell about `latest`, which it then has done.
+    fn is_news(&mut self, latest: Version, asked: bool) -> bool {
+        self.updates.found.replace(latest) != Some(latest) || asked
     }
 
     fn show_progress(&mut self, version: Version, percent: Option<u8>) {
@@ -254,10 +302,14 @@ impl App {
         }));
     }
 
-    fn show_ready(&mut self, version: Version) {
+    fn set_ready_status(&mut self, version: Version) {
         self.set_update_status(&format!(
             "Tarragon {version} is installed. It runs from the next start."
         ));
+    }
+
+    fn show_ready(&mut self, version: Version) {
+        self.set_ready_status(version);
         self.shell.set_update_notice(Some(UpdateNotice::Ready {
             version: version.to_string(),
         }));

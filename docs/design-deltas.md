@@ -782,8 +782,12 @@ counts the download, then offers **Restart now**, or **Try again** after a failu
 that opens the download page instead. The Preferences dialog has a fifth group, Updates,
 with the switch for the daily check, the version, **Check now**, and the last result.
 
-Reason: a bar does not stop the work as a window would, and it stays until it is answered
-or the app closes. The next daily check shows it again.
+The check runs once a day, also while the window stays open. The app remembers the version
+it found, so the bar comes back at every start until the update is done. **Later** hides
+the bar for that version until the next start.
+
+Reason: a bar does not stop the work as a window would, and a new version is not missed
+when the app stays open for days or closes before the answer.
 
 ## Preferences dialog
 

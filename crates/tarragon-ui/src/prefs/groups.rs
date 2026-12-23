@@ -47,8 +47,8 @@ pub(super) const fn description(group: Group) -> &'static str {
              cache format is saved, but nothing reads it yet."
         }
         Group::Updates => {
-            "Tarragon asks GitHub for the latest version once a day, at the \
-             start. It sends nothing about you or your files, and it installs \
+            "Tarragon asks GitHub for the latest version once a day. \
+             It sends nothing about you or your files, and it installs \
              nothing before you press a button."
         }
         Group::Debug => "Write debug messages to the log. The change applies at once.",

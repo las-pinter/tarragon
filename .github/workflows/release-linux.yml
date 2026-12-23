@@ -29,8 +29,8 @@ env:
   ABOUT_VERSION: 0.9.3
 
 jobs:
-  # One notice for every package: about.toml lists the Linux, Windows, and
-  # macOS targets, so the crates each platform links are all named.
+  # One notice for every package: about.toml lists the Linux and Windows
+  # targets, so the crates each platform links are all named.
   notices:
     name: Third-party licenses
     runs-on: ubuntu-24.04
@@ -357,121 +357,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  macos:
-    name: Build (macOS universal)
-    needs: notices
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the pinned toolchain
-        run: rustup toolchain install --profile minimal
-      - name: Add the macOS targets
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Build both architectures
-        run: |
-          cargo build --release --locked -p tarragon-app --target aarch64-apple-darwin
-          cargo build --release --locked -p tarragon-app --target x86_64-apple-darwin
-      - name: Join the architectures
-        run: |
-          lipo -create -output target/tarragon-universal \
-            target/aarch64-apple-darwin/release/tarragon \
-            target/x86_64-apple-darwin/release/tarragon
-          archs=$(lipo -archs target/tarragon-universal)
-          echo "Architectures: $archs"
-          for arch in arm64 x86_64; do
-            case " $archs " in
-              *" $arch "*) ;;
-              *) echo "The universal binary has no $arch slice." >&2; exit 1 ;;
-            esac
-          done
-          # lipo drops the linker's ad-hoc signature, and macOS kills an
-          # unsigned arm64 binary at launch.
-          codesign --force --sign - target/tarragon-universal
-      - name: Check the version
-        id: version
-        run: |
-          version=$(cargo metadata --no-deps --locked --format-version 1 | python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "tarragon-app"))')
-          actual=$(target/tarragon-universal --version)
-          echo "Binary version output: $actual"
-          if [ "$actual" != "tarragon $version" ]; then
-            echo "Expected: tarragon $version" >&2
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Download the license notice
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: third-party-licenses
-          path: notices
-      - name: Package
-        id: package
-        env:
-          version: ${{ steps.version.outputs.version }}
-        run: |
-          if [ "${GITHUB_REF_TYPE:-}" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "The tag $GITHUB_REF_NAME does not match version $version." >&2
-            exit 1
-          fi
-          name="tarragon-$version-macos-universal"
-          app="dist/Tarragon.app"
-          rm -rf dist
-          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-          cp target/tarragon-universal "$app/Contents/MacOS/tarragon"
-          chmod 755 "$app/Contents/MacOS/tarragon"
-          cp LICENSE notices/THIRD-PARTY-LICENSES.html "$app/Contents/Resources/"
-          cat > "$app/Contents/Info.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleExecutable</key><string>tarragon</string>
-            <key>CFBundleIdentifier</key><string>io.github.las-pinter.tarragon</string>
-            <key>CFBundleName</key><string>Tarragon</string>
-            <key>CFBundleDisplayName</key><string>Tarragon</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>$version</string>
-            <key>CFBundleVersion</key><string>$version</string>
-            <key>LSMinimumSystemVersion</key><string>11.0</string>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict>
-          </plist>
-          PLIST
-          # The linker signs each slice ad hoc, and lipo drops that signature.
-          # An arm64 binary does not start without one.
-          codesign --force --sign - "$app"
-          codesign --verify --strict --verbose=2 "$app"
-          ditto -c -k --keepParent "$app" "dist/$name.zip"
-          (cd dist && shasum -a 256 "$name.zip" > "$name.zip.sha256")
-          echo "zip_name=$name.zip" >> "$GITHUB_OUTPUT"
-      - name: Check the zip
-        env:
-          ZIP_NAME: ${{ steps.package.outputs.zip_name }}
-        run: |
-          entries=$(unzip -Z1 "dist/$ZIP_NAME")
-          for entry in 'Tarragon.app/Contents/MacOS/tarragon' 'Tarragon.app/Contents/Info.plist' \
-            'Tarragon.app/Contents/Resources/LICENSE' \
-            'Tarragon.app/Contents/Resources/THIRD-PARTY-LICENSES.html'; do
-            if ! printf '%s\n' "$entries" | grep -qxF "$entry"; then
-              echo "The zip is missing $entry." >&2
-              printf '%s\n' "$entries" >&2
-              exit 1
-            fi
-          done
-          (cd dist && shasum -a 256 -c "$ZIP_NAME.sha256")
-      - name: Upload the package
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: tarragon-macos-universal
-          path: |
-            dist/${{ steps.package.outputs.zip_name }}
-            dist/${{ steps.package.outputs.zip_name }}.sha256
-          if-no-files-found: error
-          retention-days: 14
-
   # The build job runs in a container that has no Docker access,
   # so this job runs on the host runner.
   # The test covers the start-up of the binary only. It runs no GUI.
@@ -616,7 +501,7 @@ jobs:
   # --verify-tag stops the command from making a tag that does not exist.
   publish:
     name: Draft release
-    needs: [build, smoke, arch, windows, macos]
+    needs: [build, smoke, arch, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -649,6 +534,6 @@ jobs:
             gh release create "$GITHUB_REF_NAME" \
               --draft --verify-tag \
               --title "$GITHUB_REF_NAME" \
-              --notes "Portable Linux x86_64 build that needs glibc 2.31 or newer. Windows x86_64 and macOS universal builds are previews and are not fully supported." \
+              --notes "Portable Linux x86_64 build that needs glibc 2.31 or newer. The Windows x86_64 build is a preview and is not fully supported." \
               package/*.zip package/*.sha256
           fi

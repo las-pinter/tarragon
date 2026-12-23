@@ -310,7 +310,7 @@ fn logic_pass_sends_the_raise_commands_after_an_activate_request() {
 #[test]
 fn a_forwarded_folder_opens_in_the_tree_and_raises_the_window() {
     let dir = short_dir();
-    // The resolved path: on macOS `/tmp` is a link, and the open resolves it.
+    // The resolved path: the temp folder may be a link, and the open resolves it.
     let base = dunce::canonicalize(&dir.0).expect("resolve the short dir");
     let pics = base.join("pics");
     make_pngs(&pics, &["a.png", "b.png"]);

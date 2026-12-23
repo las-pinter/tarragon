@@ -257,10 +257,10 @@ fn arboard_errors_map_to_the_app_errors() {
 }
 
 /// A temp folder that removes itself on drop.
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux"))]
 struct TempDir(PathBuf);
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux"))]
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -268,10 +268,10 @@ impl Drop for TempDir {
 }
 
 /// Copy two real files to the system clipboard and read them back. It runs
-/// on the Windows and macOS test jobs. On Linux it would use the display of
+/// on the Windows test job. On Linux it would use the display of
 /// the shell, which may be the user's screen, so it is ignored there and the
 /// Linux CI job runs it alone under `xvfb-run`.
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux"))]
 #[cfg_attr(
     target_os = "linux",
     ignore = "needs a display; CI runs it under xvfb-run"

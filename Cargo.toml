@@ -55,7 +55,7 @@ fontdb = { version = "=0.24.0", default-features = false, features = ["std", "fs
 # eframe already uses; no features are added.
 winit = { version = "=0.30.13", default-features = false }
 # Copy and Paste of files in the grid use the system clipboard through arboard
-# on Linux, Windows, and macOS. eframe already pulls the same version. The
+# on Linux and Windows. eframe already pulls the same version. The
 # Wayland feature talks to compositors with the data-control protocol and
 # falls back to X11 elsewhere.
 arboard = { version = "=3.7.0", default-features = false, features = ["wayland-data-control"] }
@@ -118,8 +118,8 @@ time = { version = "=0.3.55", default-features = false, features = ["std", "loca
 # the build links no GTK. `gtk3` and the other defaults stay off.
 rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
 
-# Moves a file to the desktop trash, with the freedesktop backend on Linux, the
-# native backend on macOS and the Windows backend (COM multithreaded) on Windows.
+# Moves a file to the desktop trash, with the freedesktop backend on Linux and
+# the Windows backend (COM multithreaded) on Windows.
 # `chrono` writes the `DeletionDate` line of the trash info file. Other defaults stay off.
 trash = { version = "=5.3.0", default-features = false, features = ["freedesktop", "coinit_multithreaded", "chrono"] }
 

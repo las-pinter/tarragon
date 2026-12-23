@@ -431,7 +431,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     #[test]
     fn a_non_utf8_name_is_handled() {
         use std::ffi::OsStr;

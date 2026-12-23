@@ -1,4 +1,4 @@
-//! The unix socket transport, for Linux and macOS.
+//! The unix socket transport, for Linux.
 
 use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};

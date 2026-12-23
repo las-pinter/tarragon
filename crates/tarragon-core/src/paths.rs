@@ -41,17 +41,6 @@ pub fn unix_data_dir(xdg_data_home: Option<OsString>, home: Option<OsString>) ->
     Some(base.join(APP_DIRNAME))
 }
 
-/// The data directory on macOS.
-#[must_use]
-pub fn macos_data_dir(home: Option<OsString>) -> Option<PathBuf> {
-    let home = non_empty(home)?;
-    Some(
-        home.join("Library")
-            .join("Application Support")
-            .join(APP_DIRNAME),
-    )
-}
-
 /// The data directory on Windows: the Roaming `AppData` folder.
 #[must_use]
 pub fn windows_data_dir(appdata: Option<OsString>) -> Option<PathBuf> {
@@ -70,8 +59,6 @@ pub fn platform_data_dir(
 ) -> Option<PathBuf> {
     if cfg!(target_os = "windows") {
         windows_data_dir(appdata)
-    } else if cfg!(target_os = "macos") {
-        macos_data_dir(home)
     } else {
         unix_data_dir(xdg_data_home, home)
     }
@@ -141,7 +128,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
 
-    use super::{DataPaths, macos_data_dir, unix_data_dir, windows_data_dir};
+    use super::{DataPaths, unix_data_dir, windows_data_dir};
     use crate::error::CoreError;
 
     fn os(value: &str) -> Option<OsString> {
@@ -178,23 +165,6 @@ mod tests {
         assert_eq!(unix_data_dir(None, None), None);
         assert_eq!(unix_data_dir(None, os("")), None);
         assert_eq!(unix_data_dir(os("rel"), None), None);
-    }
-
-    #[test]
-    fn macos_joins_application_support_under_home() {
-        let dir = macos_data_dir(os("/Users/u"));
-        assert_eq!(
-            dir,
-            Some(PathBuf::from(
-                "/Users/u/Library/Application Support/tarragon"
-            ))
-        );
-    }
-
-    #[test]
-    fn macos_gives_none_without_home() {
-        assert_eq!(macos_data_dir(None), None);
-        assert_eq!(macos_data_dir(os("")), None);
     }
 
     #[test]

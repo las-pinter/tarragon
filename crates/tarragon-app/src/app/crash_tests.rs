@@ -182,12 +182,7 @@ fn open_report_runs_the_system_opener_not_the_editor_template_and_keeps_the_card
     let bin = rig.dir.0.join("bin");
     std::fs::create_dir_all(&bin).expect("create the bin folder");
     let out = rig.dir.0.join("opened.txt");
-    let opener = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let script = bin.join(opener);
+    let script = bin.join("xdg-open");
     std::fs::write(
         &script,
         format!("#!/bin/sh\necho \"$1\" > {}\n", out.display()),

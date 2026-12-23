@@ -15,8 +15,8 @@ impl TempDir {
     pub(super) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        // A short path: the unix tests bind a socket in this folder, and the
-        // macOS temp folder is long, so unix uses `/tmp`.
+        // A short path: the unix tests bind a socket in this folder, and
+        // `TMPDIR` may be long, so unix uses `/tmp`.
         let base = if cfg!(unix) {
             PathBuf::from("/tmp")
         } else {

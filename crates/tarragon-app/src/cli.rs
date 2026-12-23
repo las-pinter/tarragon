@@ -4,7 +4,13 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 /// The usage line.
-const USAGE: &str = "usage: tarragon [-h] [--version] [FOLDER]";
+const USAGE: &str = if cfg!(target_os = "linux") {
+    "usage: tarragon [-h] [--version] [FOLDER]\n       \
+     tarragon install [--import FOLDER]\n       \
+     tarragon uninstall"
+} else {
+    "usage: tarragon [-h] [--version] [FOLDER]"
+};
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
@@ -15,13 +21,26 @@ pub enum Command {
     Version,
     /// Print the help and exit.
     Help,
+    /// Install this copy for the user.
+    #[cfg(target_os = "linux")]
+    Install {
+        /// The portable folder to copy the data from.
+        import: Option<PathBuf>,
+    },
+    /// Remove the installed copy.
+    #[cfg(target_os = "linux")]
+    Uninstall,
+    /// A flag that needs a folder after it has none.
+    #[cfg(target_os = "linux")]
+    MissingFolder(OsString),
     /// An argument that is not a known flag.
     Unknown(OsString),
 }
 
 /// Read the arguments after the program name.
 ///
-/// The first argument is a known flag or a folder. Anything else that starts
+/// The first argument is a command, a known flag, or a folder. A folder with
+/// the name of a command opens as `./install`. Anything else that starts
 /// with a dash is unknown, and so is a second argument. A name that is not
 /// UTF-8 is a folder, because a Unix path may be any bytes.
 pub fn parse<I>(args: I) -> Command
@@ -35,12 +54,35 @@ where
     match arg.to_str() {
         Some("-h" | "--help") => return Command::Help,
         Some("--version") => return Command::Version,
+        #[cfg(target_os = "linux")]
+        Some("install") => return parse_install(args),
+        #[cfg(target_os = "linux")]
+        Some("uninstall") => return args.next().map_or(Command::Uninstall, Command::Unknown),
         Some(text) if text.starts_with('-') => return Command::Unknown(arg),
         _ => {}
     }
     match args.next() {
         Some(extra) => Command::Unknown(extra),
         None => Command::Run(Some(PathBuf::from(arg))),
+    }
+}
+
+/// Read the arguments after `install`.
+#[cfg(target_os = "linux")]
+fn parse_install(mut args: impl Iterator<Item = OsString>) -> Command {
+    let import = match args.next() {
+        None => return Command::Install { import: None },
+        Some(flag) if flag == "--import" => match args.next().filter(|name| !name.is_empty()) {
+            Some(folder) => PathBuf::from(folder),
+            None => return Command::MissingFolder(flag),
+        },
+        Some(other) => return Command::Unknown(other),
+    };
+    match args.next() {
+        Some(extra) => Command::Unknown(extra),
+        None => Command::Install {
+            import: Some(import),
+        },
     }
 }
 
@@ -73,11 +115,22 @@ pub fn version_text() -> String {
     format!("tarragon {}", env!("CARGO_PKG_VERSION"))
 }
 
+/// The help lines of the commands.
+const COMMANDS: &str = if cfg!(target_os = "linux") {
+    "commands:\n  \
+     install     install this copy for your user, with a menu entry\n                \
+     --import FOLDER copies the data of a portable copy\n  \
+     uninstall   remove the installed copy and keep your data\n\n"
+} else {
+    ""
+};
+
 /// The text printed for `--help`.
 pub fn help_text() -> String {
     format!(
         "{USAGE}\n\n\
          Tarragon image browser and cataloging application.\n\n\
+         {COMMANDS}\
          arguments:\n  \
          FOLDER      open this folder and show its thumbnails\n\n\
          options:\n  \
@@ -91,6 +144,15 @@ pub fn error_text(arg: &OsStr) -> String {
     format!(
         "{USAGE}\ntarragon: error: unrecognized arguments: {}\n",
         arg.to_string_lossy()
+    )
+}
+
+/// The text printed to stderr for a flag without its folder.
+#[cfg(target_os = "linux")]
+pub fn missing_folder_text(flag: &OsStr) -> String {
+    format!(
+        "{USAGE}\ntarragon: error: {} needs a folder\n",
+        flag.to_string_lossy()
     )
 }
 
@@ -140,6 +202,52 @@ mod tests {
             parse_strs(&["pics", "more"]),
             Command::Unknown(OsString::from("more"))
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn install_takes_an_optional_folder_to_import() {
+        assert_eq!(parse_strs(&["install"]), Command::Install { import: None });
+        assert_eq!(
+            parse_strs(&["install", "--import", "/old"]),
+            Command::Install {
+                import: Some(PathBuf::from("/old"))
+            }
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_bad_install_line_is_refused() {
+        assert_eq!(
+            parse_strs(&["install", "--import"]),
+            Command::MissingFolder(OsString::from("--import"))
+        );
+        assert_eq!(
+            parse_strs(&["install", "/old"]),
+            Command::Unknown(OsString::from("/old"))
+        );
+        assert_eq!(
+            parse_strs(&["install", "--import", "/old", "more"]),
+            Command::Unknown(OsString::from("more"))
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn uninstall_takes_no_argument() {
+        assert_eq!(parse_strs(&["uninstall"]), Command::Uninstall);
+        assert_eq!(
+            parse_strs(&["uninstall", "now"]),
+            Command::Unknown(OsString::from("now"))
+        );
+    }
+
+    #[test]
+    fn a_path_to_a_folder_named_like_a_command_is_a_folder() {
+        for name in ["./install", "./uninstall"] {
+            assert_eq!(parse_strs(&[name]), Command::Run(Some(PathBuf::from(name))));
+        }
     }
 
     #[cfg(unix)]

@@ -370,7 +370,7 @@ mod exec;
 mod many;
 mod plan;
 #[cfg(target_os = "linux")]
-mod xdg;
+pub(crate) mod xdg;
 
 #[cfg(test)]
 mod tests;

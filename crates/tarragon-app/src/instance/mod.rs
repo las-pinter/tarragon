@@ -171,6 +171,69 @@ pub fn acquire(db_path: &Path, folder: Option<&Path>) -> Outcome {
     )
 }
 
+/// The lock of an instance, held without a listener. While it lives, no start
+/// for the same data can become the primary.
+#[cfg(target_os = "linux")]
+pub struct Hold {
+    /// The held lock. It is released when the hold is gone.
+    _lock: File,
+}
+
+/// Why the lock of an instance could not be held.
+#[cfg(target_os = "linux")]
+#[derive(Debug, thiserror::Error)]
+pub enum HoldError {
+    /// An instance runs on this data.
+    #[error("Tarragon is running")]
+    Running,
+    /// The lock cannot be used, so nobody knows whether an instance runs.
+    #[error("cannot tell whether Tarragon is running: {0}")]
+    Unknown(String),
+}
+
+/// Keep the instance that owns `db_path` from starting. Unlike [`acquire`],
+/// this never asks a running instance to show its window.
+///
+/// # Errors
+///
+/// Returns [`HoldError`] when an instance runs or the lock cannot be used.
+#[cfg(target_os = "linux")]
+pub fn hold(db_path: &Path) -> Result<Hold, HoldError> {
+    hold_in(
+        db_path,
+        std::env::var_os("XDG_RUNTIME_DIR"),
+        &std::env::temp_dir(),
+        current_owner,
+    )
+}
+
+/// [`hold`] with a private folder under `root`, for tests that must not touch
+/// the runtime folder.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn hold_under(db_path: &Path, root: &Path) -> Result<Hold, HoldError> {
+    hold_in(db_path, None, root, current_owner)
+}
+
+/// [`hold`] with the environment values passed in.
+#[cfg(target_os = "linux")]
+fn hold_in(
+    db_path: &Path,
+    xdg_runtime_dir: Option<std::ffi::OsString>,
+    temp: &Path,
+    owner: impl FnOnce(&Path) -> Owner,
+) -> Result<Hold, HoldError> {
+    let (location, uid) = find_location(xdg_runtime_dir, temp, owner);
+    let layout = Layout::new(&location, &paths::key(&data_root(db_path)));
+    let unknown = |error: std::io::Error| HoldError::Unknown(error.to_string());
+    dir::prepare(&location, uid).map_err(unknown)?;
+    let lock = open_lock(&layout.lock).map_err(unknown)?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Hold { _lock: lock }),
+        Err(TryLockError::WouldBlock) => Err(HoldError::Running),
+        Err(TryLockError::Error(error)) => Err(unknown(error)),
+    }
+}
+
 /// Who runs this process. It names the private folder and is checked as the
 /// folder owner.
 struct Owner {
@@ -209,14 +272,7 @@ fn acquire_in(
     temp: &Path,
     owner: impl FnOnce(&Path) -> Owner,
 ) -> Outcome {
-    let mut found = None;
-    let location = paths::locate(xdg_runtime_dir, temp, || {
-        let owner = owner(temp);
-        let name = owner.name.clone();
-        found = Some(owner);
-        name
-    });
-    let uid = found.and_then(|owner| owner.uid);
+    let (location, uid) = find_location(xdg_runtime_dir, temp, owner);
     let layout = Layout::new(&location, &paths::key(&data_root(db_path)));
     if cfg!(unix) && !layout.socket_path_fits() {
         return Outcome::Unguarded(format!(
@@ -225,6 +281,22 @@ fn acquire_in(
         ));
     }
     prepare_and_acquire::<Platform>(&location, uid, &layout, folder)
+}
+
+/// The folder for the instance files, and the user id to check it against.
+fn find_location(
+    xdg_runtime_dir: Option<std::ffi::OsString>,
+    temp: &Path,
+    owner: impl FnOnce(&Path) -> Owner,
+) -> (Location, Option<u32>) {
+    let mut found = None;
+    let location = paths::locate(xdg_runtime_dir, temp, || {
+        let owner = owner(temp);
+        let name = owner.name.clone();
+        found = Some(owner);
+        name
+    });
+    (location, found.and_then(|owner| owner.uid))
 }
 
 /// [`acquire`] with a private folder under `root`, for tests that must not

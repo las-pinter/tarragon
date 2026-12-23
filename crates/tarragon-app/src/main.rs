@@ -26,6 +26,8 @@ mod fileops;
 mod filtering;
 mod folder_counts;
 mod framelog;
+#[cfg(target_os = "linux")]
+mod install;
 mod instance;
 mod links;
 mod logging;
@@ -57,29 +59,9 @@ use app::{App, Startup};
 
 fn main() -> ExitCode {
     perflog::mark_main_start();
-    // Flags return before any I/O, so they never touch the data directory.
-    let folder = match cli::parse(std::env::args_os().skip(1)) {
-        cli::Command::Run(None) => None,
-        // A bad folder ends the start here, before any window or database.
-        cli::Command::Run(Some(folder)) => match cli::check_folder(&folder) {
-            Ok(folder) => Some(folder),
-            Err(text) => {
-                eprint!("{text}");
-                return ExitCode::from(2);
-            }
-        },
-        cli::Command::Version => {
-            println!("{}", cli::version_text());
-            return ExitCode::SUCCESS;
-        }
-        cli::Command::Help => {
-            print!("{}", cli::help_text());
-            return ExitCode::SUCCESS;
-        }
-        cli::Command::Unknown(arg) => {
-            eprint!("{}", cli::error_text(&arg));
-            return ExitCode::from(2);
-        }
+    let folder = match read_command_line() {
+        Ok(folder) => folder,
+        Err(code) => return code,
     };
 
     // The offset lookup must run before any other thread starts.
@@ -169,6 +151,54 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             report(logging.installed, &error.to_string());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The folder to open at the start, or the exit code of a start that ends
+/// here. Flags return before any I/O, so they never touch the data directory.
+fn read_command_line() -> Result<Option<std::path::PathBuf>, ExitCode> {
+    let usage_error = |text: String| {
+        eprint!("{text}");
+        ExitCode::from(2)
+    };
+    match cli::parse(std::env::args_os().skip(1)) {
+        cli::Command::Run(None) => Ok(None),
+        // A bad folder ends the start here, before any window or database.
+        cli::Command::Run(Some(folder)) => {
+            cli::check_folder(&folder).map(Some).map_err(usage_error)
+        }
+        cli::Command::Version => {
+            println!("{}", cli::version_text());
+            Err(ExitCode::SUCCESS)
+        }
+        cli::Command::Help => {
+            print!("{}", cli::help_text());
+            Err(ExitCode::SUCCESS)
+        }
+        #[cfg(target_os = "linux")]
+        cli::Command::Install { import } => {
+            Err(finish(install::command::run_install(import.as_deref())))
+        }
+        #[cfg(target_os = "linux")]
+        cli::Command::Uninstall => Err(finish(install::command::run_uninstall())),
+        #[cfg(target_os = "linux")]
+        cli::Command::MissingFolder(flag) => Err(usage_error(cli::missing_folder_text(&flag))),
+        cli::Command::Unknown(arg) => Err(usage_error(cli::error_text(&arg))),
+    }
+}
+
+/// Print the outcome of a terminal command and give its exit code.
+#[cfg(target_os = "linux")]
+fn finish(outcome: Result<String, String>) -> ExitCode {
+    match outcome {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(text) => {
+            eprint!("{text}");
             ExitCode::FAILURE
         }
     }

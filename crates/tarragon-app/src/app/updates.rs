@@ -1,5 +1,6 @@
 //! The update bar and the Updates page of the app: they look for a new version
-//! once a day, and install it when the user asks for it.
+//! once a day, or every hour until a check gets an answer, and install it when
+//! the user asks for it.
 
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -23,6 +24,9 @@ const CHECK_INTERVAL: u64 = 24 * 60 * 60;
 /// repeated after this time.
 pub(super) const LOOK_INTERVAL: Duration = Duration::from_hours(1);
 
+/// What the Updates page says while a check runs.
+const LOOKING: &str = "Looking for a new version...";
+
 /// What the update thread reports.
 enum Message {
     /// The check ended.
@@ -44,6 +48,8 @@ pub(super) struct Updates {
     found: Option<Version>,
     /// Whether the user asked for the running check.
     asked: bool,
+    /// Whether the Updates page says why the update failed.
+    failed: bool,
     /// When to consider a check again. Without it the next frame does.
     pub(super) next_look: Option<Instant>,
 }
@@ -102,12 +108,22 @@ impl App {
         }
         self.updates.next_look = Some(now + LOOK_INTERVAL);
         ctx.request_repaint_after(LOOK_INTERVAL);
+        if let Some(found) = self.updates.found
+            && self.bar_offers_version()
+            && self.is_installed(found)
+        {
+            // Another window or a terminal installed it.
+            self.show_ready(found);
+            ctx.request_repaint();
+        }
         let on = Settings::new(&self.db).get(SettingKey::UpdateCheck);
         if self.updates.working() || !matches!(on, Ok(SettingValue::Bool(true))) {
             return;
         }
         if let Some(latest) = self.remembered_version() {
             self.show_latest(latest, false);
+            // This frame has drawn the bar already.
+            ctx.request_repaint();
         }
         if self.check_is_due() {
             self.check_for_update(ctx, false);
@@ -118,6 +134,14 @@ impl App {
     fn remembered_version(&self) -> Option<Version> {
         let latest = self.db.setting(LATEST_KEY).ok().flatten()?.parse().ok()?;
         Version::own().filter(|own| latest > *own).map(|_| latest)
+    }
+
+    /// Whether the next start runs `version` or a newer one.
+    fn is_installed(&self, version: Version) -> bool {
+        let updater = self.updates.updater.as_ref();
+        updater
+            .and_then(Updater::active)
+            .is_some_and(|active| active >= version)
     }
 
     /// Whether the last answer is a day old. A clock that went back counts as
@@ -142,11 +166,23 @@ impl App {
         let Some(updater) = self.updates.updater.clone() else {
             return;
         };
+        if asked {
+            self.updates.failed = false;
+        }
         if self.updates.working() {
+            let installs = matches!(
+                self.shell.update_notice(),
+                Some(UpdateNotice::Working { .. })
+            );
+            if asked && !installs {
+                // The running check then answers the user.
+                self.updates.asked = true;
+                self.set_check_status(LOOKING);
+            }
             return;
         }
         self.updates.asked = asked;
-        self.set_update_status("Looking for a new version...");
+        self.set_check_status(LOOKING);
         self.run_update_work(ctx, move |send| {
             send(Message::Checked(updater.source.latest()));
         });
@@ -235,7 +271,7 @@ impl App {
             Message::Checked(Err(error)) => {
                 // Often there is just no network, so the bar stays silent.
                 tracing::info!("cannot look for a new version: {error}");
-                self.set_update_status(&format!("Cannot look for a new version: {error}"));
+                self.set_check_status(&format!("Cannot look for a new version: {error}"));
             }
             Message::Progress(percent) => {
                 if let Some(version) = self.updates.found {
@@ -264,29 +300,38 @@ impl App {
         };
         if Version::own().is_none_or(|own| latest <= own) {
             self.set_update_status("This is the latest version.");
-            // The release that the bar offers was withdrawn.
-            if let Some(UpdateNotice::Available { .. }) = self.shell.update_notice() {
+            if self.bar_offers_version() {
+                // That release was withdrawn.
                 self.updates.found = None;
                 self.shell.set_update_notice(None);
             }
-        } else if updater.active().is_some_and(|active| active >= latest) {
+        } else if self.is_installed(latest) {
             // Another window or a terminal installed it already.
             self.set_ready_status(latest);
             if self.is_news(latest, asked) {
                 self.show_ready(latest);
             }
         } else if updater.skips(latest) && !asked {
-            self.set_update_status(&format!("Tarragon {latest} is available."));
+            self.set_check_status(&format!("Tarragon {latest} is available."));
         } else {
             let installs = updater.installs();
-            self.set_update_status(&format!("Tarragon {latest} is available."));
             if self.is_news(latest, asked) {
+                self.updates.failed = false;
                 self.shell.set_update_notice(Some(UpdateNotice::Available {
                     version: latest.to_string(),
                     installs,
                 }));
             }
+            self.set_check_status(&format!("Tarragon {latest} is available."));
         }
+    }
+
+    /// Whether the bar offers a version that is not installed yet.
+    fn bar_offers_version(&self) -> bool {
+        matches!(
+            self.shell.update_notice(),
+            Some(UpdateNotice::Available { .. } | UpdateNotice::Failed { .. })
+        )
     }
 
     /// Whether the bar must tell about `latest`, which it then has done.
@@ -320,9 +365,18 @@ impl App {
         self.shell.set_update_notice(Some(UpdateNotice::Failed {
             reason: reason.to_owned(),
         }));
+        self.updates.failed = true;
+    }
+
+    /// Show the state of a check, but keep the reason of a failed update.
+    fn set_check_status(&mut self, text: &str) {
+        if !self.updates.failed {
+            self.set_update_status(text);
+        }
     }
 
     fn set_update_status(&mut self, text: &str) {
+        self.updates.failed = false;
         self.shell.prefs_mut().set_update_status(text.to_owned());
     }
 

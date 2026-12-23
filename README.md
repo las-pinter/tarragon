@@ -110,7 +110,8 @@ copy, and copies its tags, canvases, and settings when you name its folder.
 
 - **Update.** Tarragon looks for a new version once a day and shows a bar with
   an **Update** button. Nothing installs without your click, and you can turn
-  the check off in Preferences. In a terminal, run `tarragon update`.
+  the check off in Preferences. A check that gets no answer is repeated every
+  hour. In a terminal, run `tarragon update`.
 - **Go back.** `tarragon update --rollback` returns to the version before.
 - **Uninstall.** `tarragon uninstall` removes the program and keeps your tags,
   canvases, and settings.
@@ -162,7 +163,8 @@ unsigned, so Windows SmartScreen may warn; choose **More info → Run anyway**.
 It needs no Visual C++ Redistributable. The app opens without a console
 window, so command-line output such as `--version` or an error message is not
 shown in a terminal. Tarragon asks GitHub once a day for a new version and
-shows a link to it; you can turn this off in Preferences.
+shows a link to it, and repeats a check without an answer every hour; you can
+turn this off in Preferences.
 
 ## Quick start
 

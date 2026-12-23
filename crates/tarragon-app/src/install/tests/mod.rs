@@ -14,13 +14,13 @@ use super::{InstallError, Installed, Places, Tools, install, uninstall};
 use crate::instance::hold_under;
 
 /// A home folder that removes itself on drop.
-struct Home {
-    dir: PathBuf,
-    places: Places,
+pub(crate) struct Home {
+    pub(crate) dir: PathBuf,
+    pub(crate) places: Places,
 }
 
 impl Home {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
@@ -43,7 +43,11 @@ impl Home {
     }
 
     /// Install a release with quiet desktop tools.
-    fn install(&self, version: &str, import: Option<&Path>) -> Result<Installed, InstallError> {
+    pub(crate) fn install(
+        &self,
+        version: &str,
+        import: Option<&Path>,
+    ) -> Result<Installed, InstallError> {
         let release = self.release(version);
         let done = quiet(|tools| {
             install(&self.places, &release, version, import, tools, &|db| {
@@ -55,7 +59,7 @@ impl Home {
     }
 
     /// Uninstall with quiet desktop tools.
-    fn uninstall(&self) -> Result<(), InstallError> {
+    pub(crate) fn uninstall(&self) -> Result<(), InstallError> {
         quiet(|tools| {
             uninstall(&self.places, tools, &|db| {
                 hold_under(db, &self.dir.join("run"))
@@ -64,7 +68,7 @@ impl Home {
     }
 
     /// What the program behind the link holds.
-    fn active_text(&self) -> String {
+    pub(crate) fn active_text(&self) -> String {
         fs::read_to_string(&self.places.link).expect("read through the link")
     }
 }

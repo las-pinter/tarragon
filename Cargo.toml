@@ -69,6 +69,9 @@ ureq = { version = "=3.5.2", default-features = false, features = [
     "_ring",
     "platform-verifier",
 ] }
+# The updater checks a download with SHA-256. This is the version ureq's TLS
+# already uses, so the lockfile gains no crate.
+ring = "=0.17.14"
 # rayon handles CPU-bound work. The grid example caps its pool at four threads.
 rayon = "1.11"
 # The render pipeline sends results from worker threads to the UI over a

@@ -5,7 +5,7 @@ use super::super::groups::{CACHE_FORMATS, DEFAULT_CACHE_DIR, TILE_GRIDS, descrip
 use super::*;
 
 #[test]
-fn the_list_names_the_four_groups_and_the_first_is_shown() {
+fn the_list_names_every_group_and_the_first_is_shown() {
     let (ctx, mut prefs) = open_prefs();
     let texts = frame(&ctx, &mut prefs, vec![]);
     for group in Group::ALL {
@@ -19,7 +19,7 @@ fn the_list_names_the_four_groups_and_the_first_is_shown() {
 
 #[test]
 fn each_group_shows_its_rows_so_every_setting_is_reachable() {
-    let rows: [(Group, &[&str]); 4] = [
+    let rows: [(Group, &[&str]); 5] = [
         (
             Group::Performance,
             &[
@@ -47,6 +47,10 @@ fn each_group_shows_its_rows_so_every_setting_is_reachable() {
                 "Clear full-size cache on exit",
                 "Cache size",
             ],
+        ),
+        (
+            Group::Updates,
+            &["Look for a new version once a day", "Version", "Check now"],
         ),
         (Group::Debug, &["Enable debug logging"]),
     ];

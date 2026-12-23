@@ -168,6 +168,8 @@ pub struct App {
     canvas_export_pending: Option<canvases::export::Pending>,
     /// The running PNG export of the open canvas.
     canvas_export: Option<canvases::export::Job>,
+    /// The look for a new version and its install.
+    updates: updates::Updates,
 }
 
 impl App {
@@ -285,6 +287,7 @@ impl App {
             canvas_links,
             canvas_export_pending: None,
             canvas_export: None,
+            updates: updates::Updates::default(),
         };
         // The tile menu offers the canvases before the Canvases view is
         // opened.
@@ -585,6 +588,7 @@ impl eframe::App for App {
         self.apply_log_events(events);
         self.apply_menu_events(&ctx);
         self.apply_prefs_events(&ctx);
+        self.apply_updates(&ctx);
         self.apply_sidebar(&ctx);
         let events = self.shell.take_preview_events();
         self.apply_card_events(&ctx, &events);
@@ -676,3 +680,7 @@ mod preview_tests;
 mod store_tests;
 #[cfg(test)]
 mod tests;
+// The installed copy that these tests update exists only on Linux.
+#[cfg(all(test, target_os = "linux"))]
+mod update_tests;
+mod updates;

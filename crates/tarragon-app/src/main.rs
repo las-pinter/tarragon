@@ -50,6 +50,7 @@ mod tags;
 #[cfg(test)]
 mod test_ui;
 mod thumbs;
+mod update;
 mod window;
 
 use std::process::ExitCode;
@@ -116,6 +117,15 @@ fn main() -> ExitCode {
     // The guard stays alive here until the window closes.
     let exit_wait = thumbs::ExitWait::default();
     let (perf_log, frame_run) = perflog::from_env();
+    let restart = update::Restart::default();
+    let updater = update::Updater {
+        source: update::Source::from_env(),
+        #[cfg(target_os = "linux")]
+        places: update::apply::installed_here(),
+        #[cfg(target_os = "linux")]
+        db: db_path.clone(),
+        restart: restart.clone(),
+    };
     let open = || {
         App::open(
             &db_path,
@@ -132,6 +142,7 @@ fn main() -> ExitCode {
                 frame_run,
             },
         )
+        .map(|app| app.with_updater(updater.clone()))
     };
     // Open once first, so a bad database ends the start before any window.
     let first = match open() {
@@ -148,12 +159,43 @@ fn main() -> ExitCode {
     // The window is gone; let the render threads finish and store their rows.
     exit_wait.wait();
     match outcome {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            // The new process takes the guard itself.
+            drop(guard);
+            // It also replaces this one without an end, so the last log lines
+            // are written now.
+            drop(logging);
+            restart.take().map_or(ExitCode::SUCCESS, start_again)
+        }
         Err(error) => {
             report(logging.installed, &error.to_string());
             ExitCode::FAILURE
         }
     }
+}
+
+/// Replace this process with the installed version. Comes back only when that
+/// fails.
+#[cfg(target_os = "linux")]
+fn start_again(next: update::Next) -> ExitCode {
+    use std::os::unix::process::CommandExt;
+
+    let error = match install::Places::from_env() {
+        Ok(places) => std::process::Command::new(places.link())
+            // A folder that is gone would end the new start.
+            .args(next.folder.filter(|folder| folder.is_dir()))
+            .exec()
+            .to_string(),
+        Err(error) => error.to_string(),
+    };
+    eprintln!("tarragon: cannot start again: {error}");
+    ExitCode::FAILURE
+}
+
+/// Only an installed copy asks for a restart, and only Linux has one.
+#[cfg(not(target_os = "linux"))]
+fn start_again(_next: update::Next) -> ExitCode {
+    ExitCode::SUCCESS
 }
 
 /// The folder to open at the start, or the exit code of a start that ends
@@ -179,20 +221,27 @@ fn read_command_line() -> Result<Option<std::path::PathBuf>, ExitCode> {
         }
         #[cfg(target_os = "linux")]
         cli::Command::Install { import } => {
-            Err(finish(install::command::run_install(import.as_deref())))
+            Err(finish(|| install::command::run_install(import.as_deref())))
         }
         #[cfg(target_os = "linux")]
-        cli::Command::Uninstall => Err(finish(install::command::run_uninstall())),
+        cli::Command::Update { rollback } => Err(finish(if rollback {
+            update::command::run_rollback
+        } else {
+            update::command::run_update
+        })),
+        #[cfg(target_os = "linux")]
+        cli::Command::Uninstall => Err(finish(install::command::run_uninstall)),
         #[cfg(target_os = "linux")]
         cli::Command::MissingFolder(flag) => Err(usage_error(cli::missing_folder_text(&flag))),
         cli::Command::Unknown(arg) => Err(usage_error(cli::error_text(&arg))),
     }
 }
 
-/// Print the outcome of a terminal command and give its exit code.
+/// Run a terminal command with its warnings on stderr, print the outcome, and
+/// give the exit code.
 #[cfg(target_os = "linux")]
-fn finish(outcome: Result<String, String>) -> ExitCode {
-    match outcome {
+fn finish(command: impl FnOnce() -> Result<String, String>) -> ExitCode {
+    match logging::with_stderr(logging::local_offset(), command) {
         Ok(text) => {
             print!("{text}");
             ExitCode::SUCCESS

@@ -26,6 +26,7 @@ pub(crate) mod test_support;
 pub mod texture_budget;
 pub mod theme;
 pub mod tokens;
+pub mod update_bar;
 pub mod widgets;
 
 pub use fonts::{FallbackFont, add_fallbacks, definitions, install};

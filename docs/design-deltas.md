@@ -772,6 +772,19 @@ comes from a number the work already has. The clean-up at start is upkeep nobody
 asked for. A colour count is done when its tile settles, because the worker extracts
 the colours before it sends the tile.
 
+## Update bar
+
+Before: no design page shows an update.
+
+After: a bar of one row sits under the top bar, across the window, only while there is a
+new version to tell about. It names the version and offers **Update** and **Later**, then
+counts the download, then offers **Restart now**, or **Try again** after a failure. A portable copy and Windows get a button
+that opens the download page instead. The Preferences dialog has a fifth group, Updates,
+with the switch for the daily check, the version, **Check now**, and the last result.
+
+Reason: a bar does not stop the work as a window would, and it stays until it is answered
+or the app closes. The next daily check shows it again.
+
 ## Preferences dialog
 
 Before: the mockup dialog has a close mark in its title bar and four groups of settings. It
@@ -783,9 +796,9 @@ on the base fill, and Cancel and Save at the bottom. It draws only the Color tag
 with its fields in two columns, a toggle, and a slider with the bucket colours under it.
 
 After: the dialog follows the page, held inside the screen with 16 points to spare at each
-edge. The close button, Cancel, and Escape close it and discard the input. Save saves all 13
+edge. The close button, Cancel, and Escape close it and discard the input. Save saves all 14
 settings in one transaction. The chosen group stays chosen until the app quits. The other
-three groups take the page's look: their labels sit above the fields in sentence case, the
+groups take the page's look: their labels sit above the fields in sentence case, the
 number and choice fields go two to a row, and the on and off settings are toggles. Each group
 opens with a line on what it does and when a change applies; these lines replace the old
 footnote. Colour changes apply at the next folder open. The cache size cap applies at

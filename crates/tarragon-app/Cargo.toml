@@ -38,6 +38,11 @@ ureq = { workspace = true }
 # Only to match the event loop errors of eframe.
 winit = { workspace = true }
 
+# Only an installed copy on Linux replaces itself.
+[target.'cfg(target_os = "linux")'.dependencies]
+ring.workspace = true
+zip.workspace = true
+
 [dev-dependencies]
 egui_dock.workspace = true
 log.workspace = true

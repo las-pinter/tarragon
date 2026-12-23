@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = if cfg!(target_os = "linux") {
     "usage: tarragon [-h] [--version] [FOLDER]\n       \
      tarragon install [--import FOLDER]\n       \
+     tarragon update [--rollback]\n       \
      tarragon uninstall"
 } else {
     "usage: tarragon [-h] [--version] [FOLDER]"
@@ -26,6 +27,12 @@ pub enum Command {
     Install {
         /// The portable folder to copy the data from.
         import: Option<PathBuf>,
+    },
+    /// Change the installed copy to the latest version.
+    #[cfg(target_os = "linux")]
+    Update {
+        /// Go back to the previous version instead.
+        rollback: bool,
     },
     /// Remove the installed copy.
     #[cfg(target_os = "linux")]
@@ -57,6 +64,8 @@ where
         #[cfg(target_os = "linux")]
         Some("install") => return parse_install(args),
         #[cfg(target_os = "linux")]
+        Some("update") => return parse_update(args),
+        #[cfg(target_os = "linux")]
         Some("uninstall") => return args.next().map_or(Command::Uninstall, Command::Unknown),
         Some(text) if text.starts_with('-') => return Command::Unknown(arg),
         _ => {}
@@ -84,6 +93,18 @@ fn parse_install(mut args: impl Iterator<Item = OsString>) -> Command {
             import: Some(import),
         },
     }
+}
+
+/// Read the arguments after `update`.
+#[cfg(target_os = "linux")]
+fn parse_update(mut args: impl Iterator<Item = OsString>) -> Command {
+    let rollback = match args.next() {
+        None => false,
+        Some(flag) if flag == "--rollback" => true,
+        Some(other) => return Command::Unknown(other),
+    };
+    args.next()
+        .map_or(Command::Update { rollback }, Command::Unknown)
 }
 
 /// Make the folder argument absolute, or say why it cannot open. The check
@@ -120,6 +141,8 @@ const COMMANDS: &str = if cfg!(target_os = "linux") {
     "commands:\n  \
      install     install this copy for your user, with a menu entry\n                \
      --import FOLDER copies the data of a portable copy\n  \
+     update      change the installed copy to the latest version\n                \
+     --rollback goes back to the version before\n  \
      uninstall   remove the installed copy and keep your data\n\n"
 } else {
     ""
@@ -235,6 +258,19 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn update_takes_only_the_rollback_flag() {
+        assert_eq!(parse_strs(&["update"]), Command::Update { rollback: false });
+        assert_eq!(
+            parse_strs(&["update", "--rollback"]),
+            Command::Update { rollback: true }
+        );
+        for bad in [&["update", "now"][..], &["update", "--rollback", "now"]] {
+            assert_eq!(parse_strs(bad), Command::Unknown(OsString::from("now")));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn uninstall_takes_no_argument() {
         assert_eq!(parse_strs(&["uninstall"]), Command::Uninstall);
         assert_eq!(
@@ -245,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_path_to_a_folder_named_like_a_command_is_a_folder() {
-        for name in ["./install", "./uninstall"] {
+        for name in ["./install", "./update", "./uninstall"] {
             assert_eq!(parse_strs(&[name]), Command::Run(Some(PathBuf::from(name))));
         }
     }

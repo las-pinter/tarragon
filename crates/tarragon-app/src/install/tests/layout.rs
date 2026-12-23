@@ -1,5 +1,11 @@
 //! The version folders, the link, and the uninstall.
 
+use std::os::unix::fs::MetadataExt;
+
+use tarragon_db::Database;
+
+use super::super::PREVIOUS;
+use super::super::backup::backup_path;
 use super::*;
 
 #[test]
@@ -58,6 +64,12 @@ fn the_installed_program_can_repair_its_own_install() {
     home.install("1.0.0", None).expect("install");
     fs::remove_file(&home.places.link).expect("remove the link");
     let own = home.places.version_dir("1.0.0");
+    let inode = || {
+        fs::metadata(own.join("tarragon"))
+            .expect("the program")
+            .ino()
+    };
+    let before = inode();
     quiet(|tools| {
         install(&home.places, &own, "1.0.0", None, tools, &|db| {
             hold_under(db, &home.dir.join("run"))
@@ -65,6 +77,7 @@ fn the_installed_program_can_repair_its_own_install() {
     })
     .expect("install from the installed folder");
     assert_eq!(home.active_text(), "1.0.0");
+    assert_eq!(inode(), before, "the active program was replaced");
 }
 
 #[test]
@@ -77,6 +90,44 @@ fn a_foreign_program_in_the_link_place_is_kept() {
     assert!(matches!(error, InstallError::LinkTaken(_)), "{error}");
     assert_eq!(fs::read_to_string(&link).expect("read"), "mine");
     assert!(!home.places.lib.exists());
+}
+
+#[test]
+fn installing_another_version_copies_the_database_first() {
+    let home = Home::new();
+    home.install("1.0.0", None).expect("install");
+    let db = home.places.db();
+    fs::create_dir_all(home.places.data_root()).expect("create the data folder");
+    let open = Database::open(&db).expect("open the database");
+    open.initialize().expect("create the tables");
+    open.set_setting("probe", "before").expect("write");
+    let probe = || {
+        let copy = Database::open(backup_path(&db)).expect("open the copy");
+        copy.setting("probe").expect("read")
+    };
+
+    home.install("1.1.0", None).expect("install the next one");
+    assert_eq!(probe().as_deref(), Some("before"));
+
+    // A repair of the same version keeps the copy from before the change.
+    open.set_setting("probe", "after").expect("write");
+    home.install("1.1.0", None).expect("install again");
+    assert_eq!(probe().as_deref(), Some("before"));
+}
+
+#[test]
+fn a_switch_that_fails_keeps_the_active_version() {
+    let home = Home::new();
+    home.install("1.0.0", None).expect("install");
+    home.install("1.1.0", None).expect("install");
+    // A folder in the place of the state file makes its write fail.
+    let previous = home.places.lib.join(PREVIOUS);
+    fs::remove_file(&previous).expect("remove the state file");
+    fs::create_dir(&previous).expect("block the state file");
+    home.places.switch_to("1.0.0").expect_err("must fail");
+    assert_eq!(home.active_text(), "1.1.0");
+    let bin = home.places.link.parent().expect("a folder");
+    assert_eq!(fs::read_dir(bin).expect("list").count(), 1);
 }
 
 #[test]

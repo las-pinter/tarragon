@@ -2911,6 +2911,7 @@ dependencies = [
  "image",
  "log",
  "rfd",
+ "ring",
  "rusqlite",
  "serde_json",
  "tarragon-cache",
@@ -2929,6 +2930,7 @@ dependencies = [
  "trash",
  "ureq",
  "winit",
+ "zip",
 ]
 
 [[package]]

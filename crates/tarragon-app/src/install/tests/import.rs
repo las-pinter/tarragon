@@ -206,3 +206,18 @@ fn a_chosen_cache_elsewhere_stays_and_is_reported() {
         SettingValue::Text(outside.to_string_lossy().into_owned())
     );
 }
+
+#[test]
+fn a_killed_import_is_removed_by_the_next_install() {
+    let home = Home::new();
+    let share = home.places.share.clone();
+    let killed = share.join(".tarragon-import-1");
+    let other = share.join(".tarragon-import-notes");
+    for folder in [&killed, &other] {
+        fs::create_dir_all(folder).expect("create a folder");
+        fs::write(folder.join("file"), "half").expect("write a file");
+    }
+    home.install("1.0.0", None).expect("install");
+    assert!(!killed.exists());
+    assert!(other.join("file").is_file());
+}

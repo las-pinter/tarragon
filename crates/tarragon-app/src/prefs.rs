@@ -7,6 +7,7 @@
 //! - `large_canvas_edge_cap_px` applies at once to new renders and cache writes.
 //! - `cache_cap_gb` applies at once: a changed cap evicts down to it when
 //!   no render runs. `cache_dir` applies at the next start.
+//! - `update_check` applies at the next start.
 //! - `cache_format`, `tile_grid`, and `max_psd_workers` are saved, but no code
 //!   reads them yet.
 
@@ -14,7 +15,7 @@ use tarragon_db::Database;
 use tarragon_db::settings::{SettingKey, SettingValue, Settings};
 use tarragon_ui::prefs::PrefsValues;
 
-/// Read the 13 settings. A key that cannot be read logs a warning and gives
+/// Read the 14 settings. A key that cannot be read logs a warning and gives
 /// its default.
 pub fn load(db: &Database) -> PrefsValues {
     let settings = Settings::new(db);
@@ -31,6 +32,7 @@ pub fn load(db: &Database) -> PrefsValues {
         cache_format: read(&settings, SettingKey::CacheFormat, text),
         clear_full_res: read(&settings, SettingKey::ClearFullResOnExit, flag),
         cache_cap_gb: read(&settings, SettingKey::CacheSizeCapGb, uint),
+        update_check: read(&settings, SettingKey::UpdateCheck, flag),
         debug: read(&settings, SettingKey::DebugMode, flag),
     }
 }
@@ -89,6 +91,10 @@ pub fn pairs(values: &PrefsValues) -> Vec<(SettingKey, SettingValue)> {
         (
             SettingKey::CacheSizeCapGb,
             SettingValue::Int(i64::from(values.cache_cap_gb)),
+        ),
+        (
+            SettingKey::UpdateCheck,
+            SettingValue::Bool(values.update_check),
         ),
         (SettingKey::DebugMode, SettingValue::Bool(values.debug)),
     ]

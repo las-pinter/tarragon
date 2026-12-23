@@ -1,4 +1,4 @@
-//! Typed settings registry: 13 settings plus the hidden `window_state` key.
+//! Typed settings registry: 14 settings plus the hidden `window_state` key.
 //!
 //! Values store as JSON text. A stored value whose exact JSON type differs
 //! from the declared type is repaired to the default. The hidden
@@ -17,7 +17,7 @@ pub(crate) use repair::was_repaired;
 pub use window_state::{WINDOW_STATE_KEY, WindowState};
 
 /// The number of typed settings.
-pub const TYPED_SETTING_COUNT: usize = 13;
+pub const TYPED_SETTING_COUNT: usize = 14;
 
 /// The accepted tile grid sizes. Only square grids from `1x1` to `4x4` count.
 /// `set` rejects a value outside the set. A stored value outside the set is
@@ -53,6 +53,8 @@ pub enum SettingKey {
     MaxPsdWorkers,
     /// Gallery tile grid size.
     TileGridSize,
+    /// Whether the app looks for a new version once a day.
+    UpdateCheck,
 }
 
 impl SettingKey {
@@ -71,6 +73,7 @@ impl SettingKey {
         Self::MaxMultiPreview,
         Self::MaxPsdWorkers,
         Self::TileGridSize,
+        Self::UpdateCheck,
     ];
 
     /// The storage key text.
@@ -90,6 +93,7 @@ impl SettingKey {
             Self::MaxMultiPreview => "max_multi_preview",
             Self::MaxPsdWorkers => "max_psd_workers",
             Self::TileGridSize => "tile_grid_size",
+            Self::UpdateCheck => "update_check",
         }
     }
 
@@ -107,7 +111,9 @@ impl SettingKey {
                 min: 0,
                 max: 10_000,
             },
-            Self::ColorTagEnabled | Self::ClearFullResOnExit => SettingKind::Bool { default: true },
+            Self::ColorTagEnabled | Self::ClearFullResOnExit | Self::UpdateCheck => {
+                SettingKind::Bool { default: true }
+            }
             Self::ColorTagPaletteSize => SettingKind::Int {
                 default: 8,
                 min: 2,

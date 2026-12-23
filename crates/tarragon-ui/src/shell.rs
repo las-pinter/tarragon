@@ -19,6 +19,7 @@ use crate::sidebar::panel::{Sidebar, SidebarEvent};
 use crate::status::{self, Job};
 use crate::theme::{dock_title_style, panel_frame};
 use crate::tokens;
+use crate::update_bar::{UpdateBar, UpdateEvent, UpdateNotice};
 
 mod dock;
 mod keys;
@@ -76,6 +77,8 @@ pub struct Shell {
     dock: DockState<Pane>,
     /// The window over the dock that reports an earlier crash.
     crash_card: CrashCard,
+    /// The bar that tells about a new version.
+    update_bar: UpdateBar,
     /// The Preferences window over the dock.
     prefs: Prefs,
     /// The jobs the status bar shows, in start order.
@@ -103,6 +106,7 @@ impl Shell {
             seen_selection: 0,
             dock: first_dock(),
             crash_card: CrashCard::default(),
+            update_bar: UpdateBar::default(),
             prefs: Prefs::default(),
             jobs: Vec::new(),
             menu_events: Vec::new(),
@@ -157,6 +161,22 @@ impl Shell {
     /// Return the crash card choices since the last call, and clear them.
     pub fn take_crash_events(&mut self) -> Vec<CrashCardEvent> {
         self.crash_card.take_events()
+    }
+
+    /// Show `notice` in the update bar, or hide the bar.
+    pub fn set_update_notice(&mut self, notice: Option<UpdateNotice>) {
+        self.update_bar.set(notice);
+    }
+
+    /// What the update bar tells, or none while it is hidden.
+    #[must_use]
+    pub fn update_notice(&self) -> Option<&UpdateNotice> {
+        self.update_bar.notice()
+    }
+
+    /// Return the update bar choices since the last call, and clear them.
+    pub fn take_update_events(&mut self) -> Vec<UpdateEvent> {
+        self.update_bar.take_events()
     }
 
     /// Whether the Library dock is visible.
@@ -345,6 +365,7 @@ impl Shell {
                 Margin::symmetric(top_bar::BAR_PAD_X, 0),
             ))
             .show(ui, |ui| self.top_bar(ui, &ctx));
+        self.update_bar.show(ui);
 
         Panel::bottom("tarragon-status")
             .exact_size(status::STATUS_HEIGHT)

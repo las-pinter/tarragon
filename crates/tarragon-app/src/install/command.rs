@@ -17,6 +17,9 @@ pub fn run_install(import: Option<&Path>) -> Result<String, String> {
     let run = || {
         let places = Places::from_env()?;
         let source = program_folder()?;
+        if let Some(folder) = import {
+            println!("Copying the data of {}...", folder.display());
+        }
         let done = install(
             &places,
             &source,

@@ -109,7 +109,7 @@ fn locate(
 }
 
 /// The database override from the environment. An empty value counts as unset.
-fn override_path(value: Option<OsString>) -> Option<PathBuf> {
+pub(crate) fn override_path(value: Option<OsString>) -> Option<PathBuf> {
     value.filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 

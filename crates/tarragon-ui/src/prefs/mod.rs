@@ -26,6 +26,10 @@ const SCREEN_EDGE: f32 = 16.0;
 
 /// Every setting the window shows.
 #[derive(Clone, Debug, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is a switch of its own in the window"
+)]
 pub struct PrefsValues {
     /// How many PSD files decode at the same time.
     pub max_psd_workers: u32,
@@ -51,6 +55,8 @@ pub struct PrefsValues {
     pub clear_full_res: bool,
     /// The cache size cap, in GiB. Zero means no cap.
     pub cache_cap_gb: u32,
+    /// Whether the app looks for a new version once a day.
+    pub update_check: bool,
     /// Whether debug messages are logged.
     pub debug: bool,
 }
@@ -66,6 +72,8 @@ pub enum PrefsEvent {
     PurgeCache,
     /// The user asked to pick the cache folder. The window stays open.
     BrowseCacheDir,
+    /// The user asked to look for a new version. The window stays open.
+    CheckForUpdate,
 }
 
 /// The state of the Preferences window.
@@ -76,6 +84,8 @@ pub struct Prefs {
     group: Group,
     cache_size: String,
     purging: bool,
+    /// What the last look for a new version gave.
+    update_status: String,
     error: Option<String>,
     events: Vec<PrefsEvent>,
 }
@@ -112,6 +122,11 @@ impl Prefs {
         self.purging = purging;
     }
 
+    /// Set the line that tells what the last look for a new version gave.
+    pub fn set_update_status(&mut self, status: String) {
+        self.update_status = status;
+    }
+
     /// Show an error at the left of the buttons, or clear it.
     pub fn set_error(&mut self, error: Option<String>) {
         self.error = error;
@@ -142,6 +157,7 @@ impl Prefs {
         let view = View {
             cache_size: &self.cache_size,
             purging: self.purging,
+            update_status: &self.update_status,
             error: self.error.as_deref(),
         };
         // The page size, held inside the screen with a little room around it.
@@ -179,6 +195,7 @@ impl Prefs {
             }
             Some(Action::Purge) => self.events.push(PrefsEvent::PurgeCache),
             Some(Action::Browse) => self.events.push(PrefsEvent::BrowseCacheDir),
+            Some(Action::CheckUpdate) => self.events.push(PrefsEvent::CheckForUpdate),
             None => {}
         }
     }

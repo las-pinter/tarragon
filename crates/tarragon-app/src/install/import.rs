@@ -16,6 +16,9 @@ use tarragon_db::{Database, DbError};
 
 use crate::instance::{Hold, HoldError};
 
+/// The name of a temporary copy, before the process id.
+const FRESH_PREFIX: &str = ".tarragon-import-";
+
 /// How the lock of the instance on a database is held.
 pub type HoldFn<'a> = &'a dyn Fn(&Path) -> Result<Hold, HoldError>;
 
@@ -99,7 +102,7 @@ pub(super) fn import(
         folder: folder.to_path_buf(),
         source,
     })?;
-    let fresh = Fresh(parent.join(format!(".tarragon-import-{}", std::process::id())));
+    let fresh = Fresh(parent.join(format!("{FRESH_PREFIX}{}", std::process::id())));
     let mut imported = Imported {
         files: 0,
         bytes: 0,
@@ -114,6 +117,24 @@ pub(super) fn import(
         _ => copy_error(target)(error),
     })?;
     Ok(imported)
+}
+
+/// Remove the temporary copies of imports that were killed. The caller holds
+/// the install lock, so no other import runs.
+pub(super) fn remove_leftovers(target: &Path) {
+    let Some(entries) = target.parent().and_then(|parent| fs::read_dir(parent).ok()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let ours = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(FRESH_PREFIX))
+            .is_some_and(|id| id.parse::<u32>().is_ok());
+        if ours && let Err(error) = fs::remove_dir_all(entry.path()) {
+            tracing::warn!("cannot remove {}: {error}", entry.path().display());
+        }
+    }
 }
 
 /// The temporary copy. It is removed when the import ends early.

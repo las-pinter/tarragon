@@ -10,7 +10,9 @@ fn settings_sample_value(key: SettingKey) -> SettingValue {
         SettingKey::CacheDir => SettingValue::Text("/tmp/tarragon-cache".to_owned()),
         SettingKey::CacheFormat => SettingValue::Text("jpeg".to_owned()),
         SettingKey::CacheSizeCapGb => SettingValue::Int(50),
-        SettingKey::ColorTagEnabled | SettingKey::ClearFullResOnExit => SettingValue::Bool(false),
+        SettingKey::ColorTagEnabled | SettingKey::ClearFullResOnExit | SettingKey::UpdateCheck => {
+            SettingValue::Bool(false)
+        }
         SettingKey::ColorTagPaletteSize => SettingValue::Int(16),
         SettingKey::ColorTagMinShare => SettingValue::Float(0.25),
         SettingKey::ColorTagNeutralSThreshold => SettingValue::Float(0.30),
@@ -23,8 +25,8 @@ fn settings_sample_value(key: SettingKey) -> SettingValue {
 }
 
 #[test]
-fn settings_have_thirteen_unique_typed_keys() {
-    assert_eq!(SettingKey::ALL.len(), 13);
+fn settings_have_fourteen_unique_typed_keys() {
+    assert_eq!(SettingKey::ALL.len(), 14);
     let names: BTreeSet<&str> = SettingKey::ALL.iter().map(|key| key.as_str()).collect();
     assert_eq!(names.len(), SettingKey::ALL.len());
 }

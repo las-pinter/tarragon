@@ -28,16 +28,19 @@ pub enum Group {
     ColorTagging,
     /// The cache folder, its size, and the purge.
     Cache,
+    /// The check for a new version.
+    Updates,
     /// The log level.
     Debug,
 }
 
 impl Group {
     /// Every group, in list order.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Performance,
         Self::ColorTagging,
         Self::Cache,
+        Self::Updates,
         Self::Debug,
     ];
 
@@ -48,6 +51,7 @@ impl Group {
             Self::Performance => "Performance",
             Self::ColorTagging => "Color tagging",
             Self::Cache => "Cache",
+            Self::Updates => "Updates",
             Self::Debug => "Debug",
         }
     }

@@ -121,13 +121,13 @@ Tarragon needs a few system packages at run time. See
 <details>
 <summary><b>Portable copy</b></summary>
 
-Download `tarragon-0.8.0-linux-x86_64-portable.zip` and its `.sha256` file.
+Download `tarragon-0.8.1-linux-x86_64-portable.zip` and its `.sha256` file.
 Then run:
 
 ```sh
-sha256sum -c tarragon-0.8.0-linux-x86_64-portable.zip.sha256
-unzip tarragon-0.8.0-linux-x86_64-portable.zip
-cd tarragon-0.8.0-linux-x86_64-portable
+sha256sum -c tarragon-0.8.1-linux-x86_64-portable.zip.sha256
+unzip tarragon-0.8.1-linux-x86_64-portable.zip
+cd tarragon-0.8.1-linux-x86_64-portable
 ./tarragon
 ```
 
@@ -147,14 +147,14 @@ curl -fsSL https://raw.githubusercontent.com/las-pinter/tarragon/main/install.sh
 
 ### Windows (preview)
 
-Download `tarragon-0.8.0-windows-x86_64-portable.zip` and its `.sha256` file.
+Download `tarragon-0.8.1-windows-x86_64-portable.zip` and its `.sha256` file.
 Compare the two hashes, then extract the zip and run `tarragon.exe`:
 
 ```powershell
-(Get-FileHash tarragon-0.8.0-windows-x86_64-portable.zip -Algorithm SHA256).Hash.ToLower()
-Get-Content tarragon-0.8.0-windows-x86_64-portable.zip.sha256
-Expand-Archive tarragon-0.8.0-windows-x86_64-portable.zip -DestinationPath .
-.\tarragon-0.8.0-windows-x86_64-portable\tarragon.exe
+(Get-FileHash tarragon-0.8.1-windows-x86_64-portable.zip -Algorithm SHA256).Hash.ToLower()
+Get-Content tarragon-0.8.1-windows-x86_64-portable.zip.sha256
+Expand-Archive tarragon-0.8.1-windows-x86_64-portable.zip -DestinationPath .
+.\tarragon-0.8.1-windows-x86_64-portable\tarragon.exe
 ```
 
 The `data/` folder turns on portable mode, the same as on Linux. The build is

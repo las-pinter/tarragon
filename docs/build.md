@@ -32,16 +32,14 @@ cargo build --release
 
 The host release binary lands at `target/release/tarragon`.
 
-Windows and macOS run `cargo build --release` and `cargo nextest run`. Every
+Windows runs `cargo build --release` and `cargo nextest run`. Every
 CI test step uses the `ci` nextest profile, so a run reports every failing
-test, not only the first. Three workflows exist:
+test, not only the first. Two workflows exist:
 
 - `.github/workflows/rust.yml` runs the gates, the Windows build and tests,
   and the PSD jobs.
-- `.github/workflows/macos.yml` runs the macOS build and tests. It is separate
-  and does not block a merge, because GitHub often has no free macOS runner.
 - `.github/workflows/release-linux.yml` (displayed as Release) builds the
-  Linux, Windows, and macOS packages, checks the Linux package on old distros
+  Linux and Windows packages, checks the Linux package on old distros
   and on Arch Linux, and, on a tag only, makes a draft release.
 
 ## Portable data folder
@@ -54,7 +52,6 @@ inside it:
 
 - Linux: `$XDG_DATA_HOME/tarragon` when `XDG_DATA_HOME` is set to an absolute
   path, otherwise `~/.local/share/tarragon`
-- macOS: `~/Library/Application Support/tarragon`
 - Windows: `%APPDATA%\tarragon`
 
 The check runs in every build, debug included. The `TARRAGON_DB` variable
@@ -63,6 +60,18 @@ app creates the data root and `cache/` at start, unless `TARRAGON_DB` is set.
 The cache lives in the Cache folder setting when it names a folder, and
 otherwise in `cache/` beside the database. A non-empty `TARRAGON_DB` puts the
 log and the crash files beside the database file too.
+
+## Installed copy
+
+On Linux, `install.sh` downloads the portable zip of the latest release,
+checks it, and runs `tarragon install` from it. The installed copy has no
+`data/` folder beside the program, so it uses the platform data folder.
+`tarragon update` and the Update button in the app download the same zip.
+
+To try an update against a local server, set
+`TARRAGON_UPDATE_URL=http://127.0.0.1:<port>`; any other address is ignored.
+The server answers `/releases/latest` with JSON that holds `tag_name`, and
+serves the zip and its `.sha256` file under `/releases/download/v<version>/`.
 
 ## Vendored font
 
@@ -102,9 +111,9 @@ cargo nextest run
 cargo deny check
 ```
 
-CI runs all five on Linux, and so do the pre-commit hooks. On Windows and
-macOS, CI runs clippy and the tests, because the Linux gates never compile
-the code for those systems.
+CI runs all five on Linux, and so do the pre-commit hooks. On Windows,
+CI runs clippy and the tests, because the Linux gates never compile the code
+for that system.
 
 Three PSD tests compare against real Photoshop samples that are not in the
 repository: `adjustment_corpus`, `pattern_fill_corpus`, and
@@ -129,7 +138,7 @@ glibc 2.31. The pins and the build command are in "Release build".
 
 These are run-time packages for any install of the app. They are not build
 packages. The binary loads the window and graphics libraries at run time, so
-the `ldd` check in "Release build" does not list them. Windows and macOS need
+the `ldd` check in "Release build" does not list them. Windows needs
 no extra package. Copy and Paste in the grid need no extra package on any
 system.
 
@@ -337,7 +346,6 @@ example picks the renderer at run time through `NativeOptions`.
 
 Reasons for `wgpu`:
 
-- It uses Metal on macOS. Apple deprecated OpenGL on macOS in macOS 10.14.
 - It uses Vulkan or DX12 on Linux and Windows.
 - eframe 0.36.2 picks `wgpu` when both renderers are compiled in. Its default
   features also list `wgpu` and not `glow`.
@@ -368,13 +376,13 @@ loads at run time (X11, Wayland, EGL, Vulkan) are not in this number.
 
 #### Release build
 
-`.github/workflows/release-linux.yml` builds the Linux, Windows, and macOS
+`.github/workflows/release-linux.yml` builds the Linux and Windows
 packages. It runs on a push to `main`, on a `v*` tag, and by hand. It has
-seven jobs:
+six jobs:
 
 - `notices` writes `THIRD-PARTY-LICENSES.html` with `cargo about` from
-  `about.toml` and `about.hbs`, for the crates of the Linux, Windows, and
-  macOS targets of `tarragon-app`, and uploads it for the three package jobs.
+  `about.toml` and `about.hbs`, for the crates of the Linux and Windows
+  targets of `tarragon-app`, and uploads it for the two package jobs.
   It fails when a crate's license is not accepted. The accepted list matches
   the `deny.toml` allow list, and the template names the bundled Roboto font.
 - `build` runs in an `ubuntu:26.04` container. On a `v*` tag, and on a run by
@@ -388,12 +396,6 @@ seven jobs:
   opens. The zip holds `tarragon.exe`, `README.md`, `LICENSE`,
   `THIRD-PARTY-LICENSES.html`, and an empty `data/` folder for portable mode.
   The Linux zip holds the same files with `tarragon` for the program.
-- `macos` builds `aarch64-apple-darwin` and `x86_64-apple-darwin`, joins them
-  with `lipo`, and wraps the result in `Tarragon.app`. The app is signed ad
-  hoc, because an arm64 binary does not start without a signature; it is not
-  notarized. `LICENSE` and `THIRD-PARTY-LICENSES.html` are in
-  `Tarragon.app/Contents/Resources`. The zip has no `data/` folder, so the
-  app uses `~/Library/Application Support/tarragon`.
 - `smoke` starts the unpacked Linux binary in `ubuntu:20.04` and `debian:11`.
 - `arch` (Arch Linux check) runs the unpacked Linux binary in
   `archlinux:latest`. It checks `--version` and `--help`. Then it installs the
@@ -401,14 +403,13 @@ seven jobs:
   folder, and checks that the app finds a system CJK font. The job gates the
   release.
 - `publish` runs only on a `v*` tag, after the package and check jobs pass.
-  It creates a draft release with the three packages and their `.sha256`
+  It creates a draft release with the two packages and their `.sha256`
   files. A maintainer reviews the draft and publishes it by hand.
 
-The Linux package is the supported one. The Windows and macOS packages are
-previews and are not fully supported. Their asset names are
-`tarragon-<version>-linux-x86_64-portable.zip`,
-`tarragon-<version>-windows-x86_64-portable.zip`, and
-`tarragon-<version>-macos-universal.zip`.
+The Linux package is the supported one. The Windows package is a
+preview and is not fully supported. Their asset names are
+`tarragon-<version>-linux-x86_64-portable.zip` and
+`tarragon-<version>-windows-x86_64-portable.zip`.
 
 A red `arch` job stops the draft release. Nothing skips it. If `pacman` fails
 on a mirror error, run the job again. For any other failure, fix the cause (for

@@ -38,11 +38,8 @@ const CJK: &[&str] = &[
 /// CJK family names, in the order of use: SC, then JP, then KR.
 #[cfg(target_os = "windows")]
 const CJK: &[&str] = &["Microsoft YaHei", "Yu Gothic", "Malgun Gothic"];
-/// CJK family names, in the order of use: SC, then JP, then KR.
-#[cfg(target_os = "macos")]
-const CJK: &[&str] = &["PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo"];
 /// No font names are known for other systems, so nothing is picked.
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 const CJK: &[&str] = &[];
 
 /// Symbol family names, in the order of use.
@@ -58,11 +55,8 @@ const SYMBOLS: &[&str] = &[
 /// Symbol family names, in the order of use.
 #[cfg(target_os = "windows")]
 const SYMBOLS: &[&str] = &["Segoe UI Symbol"];
-/// Symbol family names, in the order of use.
-#[cfg(target_os = "macos")]
-const SYMBOLS: &[&str] = &["Apple Symbols"];
 /// No font names are known for other systems, so nothing is picked.
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 const SYMBOLS: &[&str] = &[];
 
 /// The fonts that were found.

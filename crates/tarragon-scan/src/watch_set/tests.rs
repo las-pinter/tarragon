@@ -15,7 +15,7 @@ const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// A temporary folder that removes itself on drop.
 ///
 /// The path is canonical, because some backends report events on the target
-/// of a linked temp folder, such as `/private/tmp` on macOS.
+/// of a linked temp folder.
 struct TempDir {
     path: PathBuf,
 }

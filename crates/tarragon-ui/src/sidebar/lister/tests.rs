@@ -35,9 +35,9 @@ fn names(paths: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-// The macOS and Windows file systems are case-insensitive. They cannot hold
-// names that differ only in case.
-#[cfg(not(any(target_os = "macos", windows)))]
+// The Windows file system is case-insensitive. It cannot hold names that
+// differ only in case.
+#[cfg(not(windows))]
 #[test]
 fn sorts_case_insensitively_with_exact_name_tie_break() {
     let temp = TempDir::new();

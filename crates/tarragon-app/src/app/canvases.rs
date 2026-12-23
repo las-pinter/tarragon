@@ -524,7 +524,7 @@ impl App {
     /// Write a pending debounced edit before the open document is replaced;
     /// true when nothing waits or the write succeeded. A failed write shows
     /// the reason and keeps the open canvas.
-    fn flush_canvas_save(&mut self, ctx: &Context) -> bool {
+    pub(super) fn flush_canvas_save(&mut self, ctx: &Context) -> bool {
         if !self.canvas_autosave.is_pending() || self.save_open_canvas(ctx) {
             return true;
         }

@@ -352,11 +352,6 @@ fn system_opener(file: &Path) -> Launch {
             program: WINDOWS_OPENER.into(),
             args: vec![path],
         }
-    } else if cfg!(target_os = "macos") {
-        Launch {
-            program: "open".into(),
-            args: vec![path],
-        }
     } else {
         Launch {
             program: "xdg-open".into(),
@@ -375,7 +370,7 @@ mod exec;
 mod many;
 mod plan;
 #[cfg(target_os = "linux")]
-mod xdg;
+pub(crate) mod xdg;
 
 #[cfg(test)]
 mod tests;

@@ -1,4 +1,4 @@
-//! The four groups of the Preferences window: a heading, a line on what the
+//! The groups of the Preferences window: a heading, a line on what the
 //! group does and when it applies, then its inputs.
 
 use egui::{Align, CornerRadius, Frame, Label, Layout, Margin, RichText, Ui, vec2};
@@ -46,6 +46,11 @@ pub(super) const fn description(group: Group) -> &'static str {
              applies at once. The cache folder applies at the next start. The \
              cache format is saved, but nothing reads it yet."
         }
+        Group::Updates => {
+            "Tarragon asks GitHub for the latest version once a day, at the \
+             start. It sends nothing about you or your files, and it installs \
+             nothing before you press a button."
+        }
         Group::Debug => "Write debug messages to the log. The change applies at once.",
     }
 }
@@ -57,7 +62,7 @@ pub(super) fn invalid(draft: &Draft, group: Group) -> bool {
         Group::Performance => &[WORKERS, MULTI, CANVAS],
         Group::ColorTagging => &[PALETTE, SHARE, NEUTRAL],
         Group::Cache => &[CAP],
-        Group::Debug => &[],
+        Group::Updates | Group::Debug => &[],
     };
     numbers.iter().any(|&index| !draft.valid(index))
 }
@@ -114,7 +119,30 @@ pub(super) fn show(
             });
         }
         Group::Cache => cache(ui, draft, view, action),
+        Group::Updates => updates(ui, draft, view, action),
         Group::Debug => fields::toggle_row(ui, "Enable debug logging", &mut draft.rest.debug),
+    }
+}
+
+/// The update group: the daily check, the version that runs, and the check
+/// on demand with its answer.
+fn updates(ui: &mut Ui, draft: &mut Draft, view: &View<'_>, action: &mut Option<Action>) {
+    let on = &mut draft.rest.update_check;
+    fields::toggle_row(ui, "Look for a new version once a day", on);
+    let row = vec2(ui.available_width(), FIELD_HEIGHT);
+    ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = tokens::SPACING_S;
+        ui.label(RichText::new("Version").color(tokens::TEXT_TERTIARY));
+        ui.label(RichText::new(env!("CARGO_PKG_VERSION")).color(tokens::TEXT_PRIMARY));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::secondary_button(ui, "Check now").clicked() {
+                *action = Some(Action::CheckUpdate);
+            }
+        });
+    });
+    if !view.update_status.is_empty() {
+        let text = RichText::new(view.update_status).color(tokens::TEXT_SECONDARY);
+        ui.add(Label::new(text).wrap());
     }
 }
 

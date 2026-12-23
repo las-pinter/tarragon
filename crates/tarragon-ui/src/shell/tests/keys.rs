@@ -337,6 +337,7 @@ pub(super) fn prefs_values() -> PrefsValues {
         cache_format: "jpeg".to_owned(),
         clear_full_res: true,
         cache_cap_gb: 20,
+        update_check: true,
         debug: false,
     }
 }

@@ -54,6 +54,7 @@ impl App {
                     let start = Some(self.cache_root.clone());
                     open::ask_dialog(ctx, Purpose::CacheDir, start);
                 }
+                PrefsEvent::CheckForUpdate => self.check_for_update(ctx, true),
                 // A cancel closed the window and stores nothing.
                 PrefsEvent::Cancel => {}
             }

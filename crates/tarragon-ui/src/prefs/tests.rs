@@ -22,6 +22,7 @@ fn values() -> PrefsValues {
         cache_format: "jpeg".to_owned(),
         clear_full_res: true,
         cache_cap_gb: 20,
+        update_check: true,
         debug: false,
     }
 }
@@ -357,6 +358,29 @@ fn on_a_short_screen_the_buttons_stay_on_screen_and_save_still_works() {
     let at = rect_of(&texts, "Save").center();
     frame_on(&ctx, &mut prefs, test_support::click(at), 450.0);
     assert_eq!(prefs.take_events(), vec![PrefsEvent::Ok(values())]);
+}
+
+#[test]
+fn check_now_queues_an_event_and_the_answer_shows_below_it() {
+    let (ctx, mut prefs) = open_on(Group::Updates);
+    click_text(&ctx, &mut prefs, "Check now");
+    assert_eq!(prefs.take_events(), vec![PrefsEvent::CheckForUpdate]);
+    assert!(prefs.is_open());
+    prefs.set_update_status("This is the latest version.".to_owned());
+    let texts = frame(&ctx, &mut prefs, vec![]);
+    assert!(has(&texts, "This is the latest version."));
+}
+
+#[test]
+fn the_daily_check_can_be_turned_off() {
+    let (ctx, mut prefs) = open_on(Group::Updates);
+    click_text(&ctx, &mut prefs, "Look for a new version once a day");
+    click_text(&ctx, &mut prefs, "Save");
+    let expected = PrefsValues {
+        update_check: false,
+        ..values()
+    };
+    assert_eq!(prefs.take_events(), vec![PrefsEvent::Ok(expected)]);
 }
 
 /// The rect of the whole window.

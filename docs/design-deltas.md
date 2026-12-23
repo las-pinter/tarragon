@@ -83,11 +83,9 @@ below is a copy. `crates/tarragon-app/src/sysfonts.rs` owns the list.
   DejaVu Sans.
 - Windows CJK: Microsoft YaHei, Yu Gothic, Malgun Gothic. Symbols: Segoe UI
   Symbol.
-- macOS CJK: PingFang SC, Hiragino Sans, Apple SD Gothic Neo. Symbols: Apple
-  Symbols.
 - Other systems: no names, so no fallback.
 
-The Windows and macOS names were not checked on real machines.
+The Windows names were not checked on real machines.
 
 The CJK order is the same for every locale: SC, then JP, then KR. The app does
 not read the locale. A Han character that the three languages share shows the
@@ -731,8 +729,7 @@ or read from the disk, in the time zone the app had at start, as
 - With no row, it opens with the system opener. On Linux the button names
   the default app from its desktop entry, looked up in the background, such
   as "Open in GIMP". The button reads "Open" until the name is known, when no
-  name is found, after an `xdg-mime` query passes its deadline, and on Windows
-  and macOS.
+  name is found, after an `xdg-mime` query passes its deadline, and on Windows.
 
 The arrow button lists the extension row, the `*` row when it differs, and
 the default app, by name when known and as "Default app" otherwise. A row
@@ -775,6 +772,19 @@ comes from a number the work already has. The clean-up at start is upkeep nobody
 asked for. A colour count is done when its tile settles, because the worker extracts
 the colours before it sends the tile.
 
+## Update bar
+
+Before: no design page shows an update.
+
+After: a bar of one row sits under the top bar, across the window, only while there is a
+new version to tell about. It names the version and offers **Update** and **Later**, then
+counts the download, then offers **Restart now**, or **Try again** after a failure. A portable copy and Windows get a button
+that opens the download page instead. The Preferences dialog has a fifth group, Updates,
+with the switch for the daily check, the version, **Check now**, and the last result.
+
+Reason: a bar does not stop the work as a window would, and it stays until it is answered
+or the app closes. The next daily check shows it again.
+
 ## Preferences dialog
 
 Before: the mockup dialog has a close mark in its title bar and four groups of settings. It
@@ -786,9 +796,9 @@ on the base fill, and Cancel and Save at the bottom. It draws only the Color tag
 with its fields in two columns, a toggle, and a slider with the bucket colours under it.
 
 After: the dialog follows the page, held inside the screen with 16 points to spare at each
-edge. The close button, Cancel, and Escape close it and discard the input. Save saves all 13
+edge. The close button, Cancel, and Escape close it and discard the input. Save saves all 14
 settings in one transaction. The chosen group stays chosen until the app quits. The other
-three groups take the page's look: their labels sit above the fields in sentence case, the
+groups take the page's look: their labels sit above the fields in sentence case, the
 number and choice fields go two to a row, and the on and off settings are toggles. Each group
 opens with a line on what it does and when a change applies; these lines replace the old
 footnote. Colour changes apply at the next folder open. The cache size cap applies at
@@ -881,7 +891,7 @@ lookup. For more files, each file gets a route, and files with the same route sh
   is one deadline at most.
 - A failed start counts every file in it as failed. The other starts still run. The app
   shows one notice with the counts.
-- On Windows and macOS there is no default-app lookup. A file with no editor row uses the
+- On Windows there is no default-app lookup. A file with no editor row uses the
   system opener, one start per file. Editor rows work as above.
 
 Reason: the app has no editor screen, and a file can still open in a program. One
@@ -932,7 +942,7 @@ drawn dim at the right.
 - Copy puts the files on the clipboard as a `text/uri-list`. Paste reads that list and
   copies each regular file of a supported type into the open folder, under a free
   name. It skips other entries and counts them in the notice. Paste does nothing in
-  the All scope. Copy and Paste work on Linux, Windows, and macOS. On Linux the
+  the All scope. Copy and Paste work on Linux and Windows. On Linux the
   copied list lasts while Tarragon runs, unless a clipboard manager keeps it.
   On Linux a pasted entry whose name is not valid text, or one from another
   host, is left out of the list.
@@ -1018,7 +1028,7 @@ needs its own text, and a button there would not help.
 
 Before: the mockup menu bar shows no shortcut text and no Quit item.
 
-After: six shortcuts exist. The command key is Ctrl on Linux and Windows, and Cmd on macOS.
+After: six shortcuts exist. The command key is Ctrl.
 A chord with an extra Shift or Alt does not act.
 
 | Shortcut | Action                                        | Off when                                       |

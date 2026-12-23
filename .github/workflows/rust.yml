@@ -15,7 +15,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# The macOS jobs are in macos.yml, so a missing macOS runner cannot fail this run.
 jobs:
   gates:
     name: Gates (ubuntu)

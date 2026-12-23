@@ -6,8 +6,8 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-/// The longest socket path in bytes. The `sun_path` field is about 104 bytes
-/// on macOS and 108 on Linux, so this stays under both.
+/// The longest socket path in bytes. The `sun_path` field is 108 bytes on
+/// Linux, so this stays under it.
 pub const MAX_SOCKET_PATH_BYTES: usize = 100;
 
 /// The FNV-1a 64-bit hash. It is written out here because the standard

@@ -1,0 +1,254 @@
+//! Tests that the app looks for a new version, tells about it, and installs
+//! it. The server runs on this computer and every frame is headless.
+
+use std::collections::HashMap;
+
+use tarragon_ui::update_bar::UpdateNotice;
+
+use super::preview_tests::Rig;
+use super::updates::{LAST_CHECK_KEY, now};
+use super::*;
+use crate::install::tests::Home;
+use crate::update::tests::apply::{NEW, damaged_release, good_release};
+use crate::update::tests::{Answer, serve};
+use crate::update::{Next, RELEASES_PAGE, Restart, Source, Updater};
+
+/// How long the update thread may take.
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// An app with a home folder. The copy is installed when `installed` is set.
+struct Copy {
+    rig: Rig,
+    home: Home,
+    restart: Restart,
+}
+
+impl Copy {
+    fn new(source: Source, installed: bool) -> Self {
+        let home = Home::new();
+        if installed {
+            home.install("0.0.1", None).expect("install");
+        }
+        let restart = Restart::default();
+        let mut rig = Rig::new(&[], &[], 9);
+        rig.app.updates.updater = Some(Updater {
+            source,
+            places: installed.then(|| home.places.clone()),
+            db: home.places.db(),
+            restart: restart.clone(),
+        });
+        Self { rig, home, restart }
+    }
+
+    /// Draw frames until the update thread ended and was heard.
+    fn settle(&mut self) {
+        let end = Instant::now() + LIMIT;
+        self.rig.frame(Vec::new());
+        while self.rig.app.updates.working() {
+            assert!(Instant::now() < end, "the update thread did not end");
+            std::thread::sleep(Duration::from_millis(5));
+            self.rig.frame(Vec::new());
+        }
+    }
+
+    fn notice(&self) -> Option<UpdateNotice> {
+        self.rig.app.shell.update_notice().cloned()
+    }
+
+    /// Click the text `want`, then let the work it started end.
+    fn press(&mut self, want: &str) {
+        self.rig.click(want, false);
+        self.settle();
+    }
+
+    /// The line on the Updates page of the Preferences.
+    fn status(&mut self) -> String {
+        self.open_updates_page();
+        let (texts, _) = self.rig.frame(Vec::new());
+        let button = texts.iter().position(|text| text == "Check now");
+        texts[button.expect("the button") + 1].clone()
+    }
+
+    fn open_updates_page(&mut self) {
+        let values = crate::prefs::load(&self.rig.app.db);
+        let prefs = self.rig.app.shell.prefs_mut();
+        prefs.open(values, String::new());
+        prefs.show_group(tarragon_ui::prefs::Group::Updates);
+        for _ in 0..4 {
+            self.rig.frame(Vec::new());
+        }
+    }
+
+    fn last_check(&self) -> Option<String> {
+        self.rig.app.db.setting(LAST_CHECK_KEY).expect("read")
+    }
+
+    fn set_last_check(&self, time: u64) {
+        let text = time.to_string();
+        let db = &self.rig.app.db;
+        db.set_setting(LAST_CHECK_KEY, &text).expect("write");
+    }
+}
+
+fn available(installs: bool) -> UpdateNotice {
+    UpdateNotice::Available {
+        version: NEW.to_owned(),
+        installs,
+    }
+}
+
+fn ready() -> UpdateNotice {
+    UpdateNotice::Ready {
+        version: NEW.to_owned(),
+    }
+}
+
+/// A server that names `version` as the latest one and has no files.
+fn naming(version: &str) -> Source {
+    let json = format!(r#"{{"tag_name":"v{version}"}}"#);
+    serve(HashMap::from([(
+        "/releases/latest".to_owned(),
+        Answer::whole(json),
+    )]))
+}
+
+#[test]
+fn a_new_version_is_offered_installed_on_a_click_and_started_on_another() {
+    let mut copy = Copy::new(good_release(), true);
+    copy.settle();
+    assert_eq!(copy.notice(), Some(available(true)));
+    assert_eq!(copy.home.active_text(), "0.0.1", "nothing without a click");
+
+    copy.press("Update");
+    assert_eq!(copy.notice(), Some(ready()));
+    assert!(copy.home.active_text().contains("tarragon 1.1.0"));
+    assert_eq!(copy.restart.take(), None, "no restart without a click");
+
+    let folder = copy.home.dir.clone();
+    copy.rig.app.shell.set_folder(Some(folder.clone()));
+    copy.press("Restart now");
+    let folder = Some(folder);
+    assert_eq!(copy.restart.take(), Some(Next { folder }));
+}
+
+#[test]
+fn a_failed_update_says_why_and_keeps_the_old_version() {
+    let mut copy = Copy::new(damaged_release(), true);
+    copy.settle();
+    copy.press("Update");
+    let Some(UpdateNotice::Failed { reason }) = copy.notice() else {
+        panic!("no failure: {:?}", copy.notice());
+    };
+    assert!(reason.contains("checksum"), "{reason}");
+    assert_eq!(copy.home.active_text(), "0.0.1");
+}
+
+#[test]
+fn without_a_network_the_window_stays_silent_and_the_next_start_asks_again() {
+    // Port 9 answers nobody.
+    let source = Source::local("http://127.0.0.1:9").expect("a source");
+    let mut copy = Copy::new(source, true);
+    copy.settle();
+    assert_eq!(copy.notice(), None);
+    assert_eq!(copy.last_check(), None);
+    let status = copy.status();
+    assert!(
+        status.starts_with("Cannot look for a new version"),
+        "{status}"
+    );
+}
+
+#[test]
+fn the_switch_turns_the_daily_check_off_but_not_the_button() {
+    let mut copy = Copy::new(good_release(), true);
+    Settings::new(&copy.rig.app.db)
+        .set(SettingKey::UpdateCheck, SettingValue::Bool(false))
+        .expect("turn it off");
+    copy.rig.frame(Vec::new());
+    assert!(!copy.rig.app.updates.working(), "no request was made");
+    assert_eq!(copy.last_check(), None);
+
+    copy.open_updates_page();
+    copy.press("Check now");
+    assert_eq!(copy.notice(), Some(available(true)));
+}
+
+#[test]
+fn a_portable_copy_offers_the_download_page() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut copy = Copy::new(good_release(), false);
+    // A stand-in `xdg-open`, so no real browser starts.
+    let bin = copy.home.dir.join("bin");
+    let out = copy.home.dir.join("opened.txt");
+    let script = bin.join("xdg-open");
+    std::fs::create_dir_all(&bin).expect("create the bin folder");
+    let text = format!(
+        "#!/bin/sh\necho \"$1\" > {0}.new\nmv {0}.new {0}\n",
+        out.display()
+    );
+    std::fs::write(&script, text).expect("write the stand-in");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+        .expect("make it executable");
+    let mut path = bin.into_os_string();
+    path.push(":/usr/bin:/bin");
+    copy.rig.app.opener_path = Some(path);
+
+    copy.settle();
+    assert_eq!(copy.notice(), Some(available(false)));
+    copy.press("Open download page");
+    let end = Instant::now() + LIMIT;
+    while !out.exists() {
+        assert!(Instant::now() < end, "the opener did not run");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let opened = std::fs::read_to_string(&out).expect("read");
+    assert_eq!(opened.trim(), RELEASES_PAGE);
+}
+
+#[test]
+fn the_check_runs_once_a_day() {
+    let day = 24 * 60 * 60;
+    for (last, asks) in [
+        (now() - 60, false),
+        (now() - day - 60, true),
+        // The clock went back.
+        (now() + day, true),
+    ] {
+        let mut copy = Copy::new(good_release(), true);
+        copy.set_last_check(last);
+        copy.settle();
+        assert_eq!(copy.notice().is_some(), asks, "{last}");
+        assert_eq!(copy.last_check() != Some(last.to_string()), asks, "{last}");
+    }
+}
+
+#[test]
+fn the_latest_version_gives_no_bar() {
+    for latest in [env!("CARGO_PKG_VERSION"), "0.0.1"] {
+        let mut copy = Copy::new(naming(latest), true);
+        copy.settle();
+        assert_eq!(copy.notice(), None);
+        assert_eq!(copy.status(), "This is the latest version.");
+    }
+}
+
+#[test]
+fn a_version_the_user_went_back_from_is_offered_only_on_request() {
+    let mut copy = Copy::new(good_release(), true);
+    copy.home.places.set_skipped(Some(NEW));
+    copy.settle();
+    assert_eq!(copy.notice(), None);
+
+    copy.open_updates_page();
+    copy.press("Check now");
+    assert_eq!(copy.notice(), Some(available(true)));
+}
+
+#[test]
+fn a_version_that_a_terminal_installed_offers_the_restart() {
+    let mut copy = Copy::new(good_release(), true);
+    copy.home.install(NEW, None).expect("install");
+    copy.settle();
+    assert_eq!(copy.notice(), Some(ready()));
+}

@@ -39,12 +39,14 @@ pub(super) enum Action {
     Cancel,
     Purge,
     Browse,
+    CheckUpdate,
 }
 
 /// What the app sets from outside the form.
 pub(super) struct View<'a> {
     pub cache_size: &'a str,
     pub purging: bool,
+    pub update_status: &'a str,
     pub error: Option<&'a str>,
 }
 

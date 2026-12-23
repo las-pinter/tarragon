@@ -11,7 +11,7 @@ use super::*;
 use crate::logging::ring::RingLayer;
 use crate::prefs;
 
-/// The defaults of the 13 settings.
+/// The defaults of the 14 settings.
 fn defaults() -> PrefsValues {
     PrefsValues {
         max_psd_workers: 3,
@@ -26,6 +26,7 @@ fn defaults() -> PrefsValues {
         cache_format: "jpeg".to_owned(),
         clear_full_res: true,
         cache_cap_gb: 20,
+        update_check: true,
         debug: false,
     }
 }
@@ -91,6 +92,7 @@ fn ok_with_changed_values_stores_them() {
         cache_format: "jpeg".to_owned(),
         clear_full_res: false,
         cache_cap_gb: 7,
+        update_check: false,
         debug: true,
     };
     open_with(&mut rig, changed.clone());

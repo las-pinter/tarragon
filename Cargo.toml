@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "xtask"]
 
 [workspace.package]
-version = "0.7.3"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -12,19 +12,19 @@ license = "MIT"
 # Internal crates. The `version` key stops `cargo deny` from reading a bare
 # path dependency as a wildcard. `tarragon-db` depends on `tarragon-core`
 # only.
-tarragon-core = { path = "crates/tarragon-core", version = "0.7.3" }
+tarragon-core = { path = "crates/tarragon-core", version = "0.8.0" }
 # The render crate reads PSD and PSB files through the parser crate.
-tarragon-psd = { path = "crates/tarragon-psd", version = "0.7.3" }
+tarragon-psd = { path = "crates/tarragon-psd", version = "0.8.0" }
 # The interface reads the stored window state in its tests today. The app
 # crate owns the production wiring.
-tarragon-db = { path = "crates/tarragon-db", version = "0.7.3" }
-tarragon-ui = { path = "crates/tarragon-ui", version = "0.7.3" }
+tarragon-db = { path = "crates/tarragon-db", version = "0.8.0" }
+tarragon-ui = { path = "crates/tarragon-ui", version = "0.8.0" }
 # The canvas document model and its `.tcanvas` file format; no egui.
-tarragon-canvas = { path = "crates/tarragon-canvas", version = "0.7.3" }
+tarragon-canvas = { path = "crates/tarragon-canvas", version = "0.8.0" }
 # The app crate runs the render pipeline: scan, cache, and render.
-tarragon-cache = { path = "crates/tarragon-cache", version = "0.7.3" }
-tarragon-render = { path = "crates/tarragon-render", version = "0.7.3" }
-tarragon-scan = { path = "crates/tarragon-scan", version = "0.7.3" }
+tarragon-cache = { path = "crates/tarragon-cache", version = "0.8.0" }
+tarragon-render = { path = "crates/tarragon-render", version = "0.8.0" }
+tarragon-scan = { path = "crates/tarragon-scan", version = "0.8.0" }
 # egui/eframe 0.36.2. One pin, shared by every crate. tarragon-ui uses
 # egui only and never eframe.
 #
@@ -55,7 +55,7 @@ fontdb = { version = "=0.24.0", default-features = false, features = ["std", "fs
 # eframe already uses; no features are added.
 winit = { version = "=0.30.13", default-features = false }
 # Copy and Paste of files in the grid use the system clipboard through arboard
-# on Linux, Windows, and macOS. eframe already pulls the same version. The
+# on Linux and Windows. eframe already pulls the same version. The
 # Wayland feature talks to compositors with the data-control protocol and
 # falls back to X11 elsewhere.
 arboard = { version = "=3.7.0", default-features = false, features = ["wayland-data-control"] }
@@ -69,6 +69,9 @@ ureq = { version = "=3.5.2", default-features = false, features = [
     "_ring",
     "platform-verifier",
 ] }
+# The updater checks a download with SHA-256. This is the version ureq's TLS
+# already uses, so the lockfile gains no crate.
+ring = "=0.17.14"
 # rayon handles CPU-bound work. The grid example caps its pool at four threads.
 rayon = "1.11"
 # The render pipeline sends results from worker threads to the UI over a
@@ -118,8 +121,8 @@ time = { version = "=0.3.55", default-features = false, features = ["std", "loca
 # the build links no GTK. `gtk3` and the other defaults stay off.
 rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
 
-# Moves a file to the desktop trash, with the freedesktop backend on Linux, the
-# native backend on macOS and the Windows backend (COM multithreaded) on Windows.
+# Moves a file to the desktop trash, with the freedesktop backend on Linux and
+# the Windows backend (COM multithreaded) on Windows.
 # `chrono` writes the `DeletionDate` line of the trash info file. Other defaults stay off.
 trash = { version = "=5.3.0", default-features = false, features = ["freedesktop", "coinit_multithreaded", "chrono"] }
 

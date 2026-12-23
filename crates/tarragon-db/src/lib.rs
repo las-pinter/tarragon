@@ -134,6 +134,19 @@ impl Database {
         schema::initialize(&mut conn)
     }
 
+    /// Write a complete copy of the database to the new file `target`. Other
+    /// connections may read and write meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DbError::Sqlite`] when `target` exists or cannot be written,
+    /// and [`DbError::LockPoisoned`] after a panic poisoned the lock.
+    pub fn copy_to(&self, target: &Path) -> Result<(), DbError> {
+        let conn = self.lock()?;
+        conn.execute("VACUUM INTO ?1", [target.to_string_lossy()])?;
+        Ok(())
+    }
+
     /// Lock the shared connection.
     ///
     /// # Errors

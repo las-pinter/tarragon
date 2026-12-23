@@ -13,7 +13,7 @@ and PSD files.
 [![Rust](https://github.com/las-pinter/tarragon/actions/workflows/rust.yml/badge.svg?branch=main)](https://github.com/las-pinter/tarragon/actions/workflows/rust.yml)
 [![Latest release](https://img.shields.io/github/v/release/las-pinter/tarragon?label=release&color=e06540)](https://github.com/las-pinter/tarragon/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Platform: Linux, Windows, macOS](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-informational)](#install)
+[![Platform: Linux, Windows](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-informational)](#install)
 
 [**Download**](https://github.com/las-pinter/tarragon/releases/latest) ·
 [Features](#features) ·
@@ -90,62 +90,79 @@ time.
 
 ## Install
 
-Linux is the supported platform. The Windows and macOS builds are previews:
-they are not fully supported and may have rough edges. Each download has a
-`.sha256` file on the
+Linux is the supported platform. The Windows build is a preview: it is not
+fully supported and may have rough edges. Each download has a `.sha256` file
+on the
 [GitHub Releases](https://github.com/las-pinter/tarragon/releases) page.
 
 ### Linux
 
-Download `tarragon-0.7.3-linux-x86_64-portable.zip` and its `.sha256` file.
-Then run:
+Install Tarragon for your user. It needs no root password:
 
 ```sh
-sha256sum -c tarragon-0.7.3-linux-x86_64-portable.zip.sha256
-unzip tarragon-0.7.3-linux-x86_64-portable.zip
-cd tarragon-0.7.3-linux-x86_64-portable
-./tarragon
+curl -fsSL https://raw.githubusercontent.com/las-pinter/tarragon/main/install.sh | sh
 ```
 
-The `data/` folder in the zip turns on portable mode: Tarragon keeps its
-database in that folder, next to the program.
+The script downloads the latest release, checks its SHA-256 checksum, and
+adds Tarragon to your applications menu. Start it from there, or with
+`tarragon` in a terminal. The first install asks whether you have a portable
+copy, and copies its tags, canvases, and settings when you name its folder.
+
+- **Update.** Tarragon looks for a new version once a day and shows a bar with
+  an **Update** button. Nothing installs without your click, and you can turn
+  the check off in Preferences. In a terminal, run `tarragon update`.
+- **Go back.** `tarragon update --rollback` returns to the version before.
+- **Uninstall.** `tarragon uninstall` removes the program and keeps your tags,
+  canvases, and settings.
 
 Tarragon needs a few system packages at run time. See
 [Runtime packages](docs/build.md#runtime-packages) for the list.
 
+<details>
+<summary><b>Portable copy</b></summary>
+
+Download `tarragon-0.8.0-linux-x86_64-portable.zip` and its `.sha256` file.
+Then run:
+
+```sh
+sha256sum -c tarragon-0.8.0-linux-x86_64-portable.zip.sha256
+unzip tarragon-0.8.0-linux-x86_64-portable.zip
+cd tarragon-0.8.0-linux-x86_64-portable
+./tarragon
+```
+
+The `data/` folder in the zip turns on portable mode: Tarragon keeps its
+database in that folder, next to the program. A portable copy does not update
+itself; it shows a link to the new version.
+
+The installer can copy the data of a portable copy. Close Tarragon, and give
+the folder when the installer asks, or name it in the command. The portable
+copy does not change:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/las-pinter/tarragon/main/install.sh | sh -s -- --import FOLDER
+```
+
+</details>
+
 ### Windows (preview)
 
-Download `tarragon-0.7.3-windows-x86_64-portable.zip` and its `.sha256` file.
+Download `tarragon-0.8.0-windows-x86_64-portable.zip` and its `.sha256` file.
 Compare the two hashes, then extract the zip and run `tarragon.exe`:
 
 ```powershell
-(Get-FileHash tarragon-0.7.3-windows-x86_64-portable.zip -Algorithm SHA256).Hash.ToLower()
-Get-Content tarragon-0.7.3-windows-x86_64-portable.zip.sha256
-Expand-Archive tarragon-0.7.3-windows-x86_64-portable.zip -DestinationPath .
-.\tarragon-0.7.3-windows-x86_64-portable\tarragon.exe
+(Get-FileHash tarragon-0.8.0-windows-x86_64-portable.zip -Algorithm SHA256).Hash.ToLower()
+Get-Content tarragon-0.8.0-windows-x86_64-portable.zip.sha256
+Expand-Archive tarragon-0.8.0-windows-x86_64-portable.zip -DestinationPath .
+.\tarragon-0.8.0-windows-x86_64-portable\tarragon.exe
 ```
 
 The `data/` folder turns on portable mode, the same as on Linux. The build is
 unsigned, so Windows SmartScreen may warn; choose **More info → Run anyway**.
 It needs no Visual C++ Redistributable. The app opens without a console
 window, so command-line output such as `--version` or an error message is not
-shown in a terminal.
-
-### macOS (preview)
-
-Download `tarragon-0.7.3-macos-universal.zip` and its `.sha256` file. Check the
-checksum, then unzip the file and open `Tarragon.app`:
-
-```sh
-shasum -a 256 -c tarragon-0.7.3-macos-universal.zip.sha256
-unzip tarragon-0.7.3-macos-universal.zip
-open Tarragon.app
-```
-
-The app is unsigned and not notarized, so Gatekeeper blocks the first launch:
-right-click `Tarragon.app`, choose **Open**, then confirm. The universal build
-runs on macOS 11 or later, on Apple Silicon and Intel Macs. It keeps its data
-in `~/Library/Application Support/tarragon`.
+shown in a terminal. Tarragon asks GitHub once a day for a new version and
+shows a link to it; you can turn this off in Preferences.
 
 ## Quick start
 

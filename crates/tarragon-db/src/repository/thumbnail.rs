@@ -322,6 +322,36 @@ impl Database {
         Ok(changed)
     }
 
+    /// Point every cache link below `from` to the same place below `to`.
+    ///
+    /// Both are folder paths without a trailing separator, in the stored key
+    /// form. A link outside `from` stays. The method returns the number of
+    /// rows with a changed link.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DbError::Sqlite`] when the statement fails. Returns
+    /// [`DbError::LockPoisoned`] after a panic poisoned the lock.
+    pub fn relocate_cache_links(&self, from: &str, to: &str) -> Result<usize, DbError> {
+        let conn = self.lock()?;
+        // `substr` compares exact text. LIKE would read `_` and `%` in a
+        // folder name as wildcards.
+        let changed = conn.execute(
+            "UPDATE thumbnails SET \
+             thumbnail_cache_path = CASE WHEN substr(thumbnail_cache_path, 1, length(?1)) = ?1 \
+             THEN ?2 || substr(thumbnail_cache_path, length(?1) + 1) ELSE thumbnail_cache_path END, \
+             preview_cache_path = CASE WHEN substr(preview_cache_path, 1, length(?1)) = ?1 \
+             THEN ?2 || substr(preview_cache_path, length(?1) + 1) ELSE preview_cache_path END, \
+             full_cache_path = CASE WHEN substr(full_cache_path, 1, length(?1)) = ?1 \
+             THEN ?2 || substr(full_cache_path, length(?1) + 1) ELSE full_cache_path END \
+             WHERE substr(thumbnail_cache_path, 1, length(?1)) = ?1 \
+             OR substr(preview_cache_path, 1, length(?1)) = ?1 \
+             OR substr(full_cache_path, 1, length(?1)) = ?1",
+            [format!("{from}/"), format!("{to}/")],
+        )?;
+        Ok(changed)
+    }
+
     /// Reset the cache links of the rows at `paths` to the scan state.
     ///
     /// It clears the same columns as [`Self::clear_cache_links`], in one

@@ -1,7 +1,7 @@
 //! Copy files to the system clipboard, read files from it, and read pasted
 //! text.
 //!
-//! The work goes through `arboard` on Linux, Windows, and macOS. One thread
+//! The work goes through `arboard` on Linux and Windows. One thread
 //! owns the clipboard for the whole run and serves the requests one at a time:
 //! on Linux the copied list lives in this process and is served only while the
 //! handle exists, and on Windows the clipboard may be opened by one thread at a

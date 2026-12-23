@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "linux")]
 pub(crate) mod apply;
+#[cfg(target_os = "linux")]
+mod script;
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};

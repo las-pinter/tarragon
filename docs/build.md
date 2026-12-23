@@ -61,6 +61,18 @@ The cache lives in the Cache folder setting when it names a folder, and
 otherwise in `cache/` beside the database. A non-empty `TARRAGON_DB` puts the
 log and the crash files beside the database file too.
 
+## Installed copy
+
+On Linux, `install.sh` downloads the portable zip of the latest release,
+checks it, and runs `tarragon install` from it. The installed copy has no
+`data/` folder beside the program, so it uses the platform data folder.
+`tarragon update` and the Update button in the app download the same zip.
+
+To try an update against a local server, set
+`TARRAGON_UPDATE_URL=http://127.0.0.1:<port>`; any other address is ignored.
+The server answers `/releases/latest` with JSON that holds `tag_name`, and
+serves the zip and its `.sha256` file under `/releases/download/v<version>/`.
+
 ## Vendored font
 
 `tarragon-ui` embeds the Roboto family. The files are in

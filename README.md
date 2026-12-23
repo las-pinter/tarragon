@@ -97,6 +97,30 @@ on the
 
 ### Linux
 
+Install Tarragon for your user. It needs no root password:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/las-pinter/tarragon/main/install.sh | sh
+```
+
+The script downloads the latest release, checks its SHA-256 checksum, and
+adds Tarragon to your applications menu. Start it from there, or with
+`tarragon` in a terminal. The first install asks whether you have a portable
+copy, and copies its tags, canvases, and settings when you name its folder.
+
+- **Update.** Tarragon looks for a new version once a day and shows a bar with
+  an **Update** button. Nothing installs without your click, and you can turn
+  the check off in Preferences. In a terminal, run `tarragon update`.
+- **Go back.** `tarragon update --rollback` returns to the version before.
+- **Uninstall.** `tarragon uninstall` removes the program and keeps your tags,
+  canvases, and settings.
+
+Tarragon needs a few system packages at run time. See
+[Runtime packages](docs/build.md#runtime-packages) for the list.
+
+<details>
+<summary><b>Portable copy</b></summary>
+
 Download `tarragon-0.7.3-linux-x86_64-portable.zip` and its `.sha256` file.
 Then run:
 
@@ -108,10 +132,18 @@ cd tarragon-0.7.3-linux-x86_64-portable
 ```
 
 The `data/` folder in the zip turns on portable mode: Tarragon keeps its
-database in that folder, next to the program.
+database in that folder, next to the program. A portable copy does not update
+itself; it shows a link to the new version.
 
-Tarragon needs a few system packages at run time. See
-[Runtime packages](docs/build.md#runtime-packages) for the list.
+The installer can copy the data of a portable copy. Close Tarragon, and give
+the folder when the installer asks, or name it in the command. The portable
+copy does not change:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/las-pinter/tarragon/main/install.sh | sh -s -- --import FOLDER
+```
+
+</details>
 
 ### Windows (preview)
 
@@ -129,7 +161,8 @@ The `data/` folder turns on portable mode, the same as on Linux. The build is
 unsigned, so Windows SmartScreen may warn; choose **More info → Run anyway**.
 It needs no Visual C++ Redistributable. The app opens without a console
 window, so command-line output such as `--version` or an error message is not
-shown in a terminal.
+shown in a terminal. Tarragon asks GitHub once a day for a new version and
+shows a link to it; you can turn this off in Preferences.
 
 ## Quick start
 

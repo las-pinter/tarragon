@@ -10,127 +10,37 @@ mod icon;
 mod send;
 mod state;
 
-use std::io::{self, PipeReader, PipeWriter, Read as _, Write as _};
-use std::os::fd::AsFd as _;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread::{self, JoinHandle};
+use std::io;
 
-use raw_window_handle::{
-    HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle,
-    WaylandWindowHandle,
-};
+use raw_window_handle::{WaylandDisplayHandle, WaylandWindowHandle};
 use rustix::event::{PollFd, PollFlags, poll};
 use wayland_backend::client::{Backend, ObjectId, WaylandError};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, EventQueue, Proxy as _};
 
-use crate::{DragError, DragEvent, DragId, DragImage, OnEvent};
+use crate::worker::{Command, Inbox, Worker};
+use crate::{DragError, OnEvent, setup};
 use state::State;
 
-/// Work for the guest thread.
-enum Command {
-    /// Drag this `text/uri-list` text.
-    Start(DragId, String, Option<DragImage>),
-    /// Clean up and end the thread.
-    Stop,
-}
-
-/// The second user of winit's connection. It runs on its own thread, because
-/// a hidden or idle window does not draw while another application reads the
-/// files.
-pub(crate) struct Guest {
-    commands: Sender<Command>,
-    wake: PipeWriter,
-    /// The thread sets this when the connection has failed.
-    failed: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl Guest {
-    /// Joins the connection of `window`.
-    ///
-    /// # Safety
-    ///
-    /// The guest must be dropped before the window, and before the connection
-    /// of the window closes.
-    #[expect(unsafe_code, reason = "the guest uses raw pointers of the window")]
-    pub(crate) unsafe fn new(
-        window: &(impl HasDisplayHandle + HasWindowHandle),
-        on_event: OnEvent,
-    ) -> Result<Self, DragError> {
-        let RawDisplayHandle::Wayland(display) = window.display_handle()?.as_raw() else {
-            return Err(DragError::Unsupported);
-        };
-        let RawWindowHandle::Wayland(surface) = window.window_handle()?.as_raw() else {
-            return Err(DragError::Unsupported);
-        };
-        // SAFETY: both pointers come from valid handles of one window. The
-        // guest thread owns the results, and dropping the guest joins it, so
-        // they are gone before the window and its connection.
-        let (connection, surface) = unsafe { adopt(display, surface) }?;
-        let (globals, queue) = registry_queue_init::<State>(&connection).map_err(setup)?;
-        let state = State::new(&globals, &queue.handle(), surface, on_event).map_err(setup)?;
-
-        let (commands, inbox) = mpsc::channel();
-        let (wake_reader, wake) = io::pipe().map_err(setup)?;
-        let failed = Arc::new(AtomicBool::new(false));
-        let thread_failed = Arc::clone(&failed);
-        let thread = thread::Builder::new()
-            .name("drag-source".into())
-            .spawn(move || {
-                run(
-                    &connection,
-                    queue,
-                    state,
-                    &inbox,
-                    wake_reader,
-                    &thread_failed,
-                );
-            })
-            .map_err(setup)?;
-        Ok(Self {
-            commands,
-            wake,
-            failed,
-            thread: Some(thread),
-        })
-    }
-
-    /// Asks the thread to drag the files in `list`.
-    pub(crate) fn start(
-        &self,
-        id: DragId,
-        list: String,
-        image: Option<DragImage>,
-    ) -> Result<(), DragError> {
-        if self.failed.load(Ordering::Relaxed) {
-            return Err(DragError::Closed);
-        }
-        self.send(Command::Start(id, list, image))
-    }
-
-    fn send(&self, command: Command) -> Result<(), DragError> {
-        self.commands.send(command).map_err(|_| DragError::Closed)?;
-        (&self.wake).write_all(&[0]).map_err(|_| DragError::Closed)
-    }
-}
-
-impl Drop for Guest {
-    fn drop(&mut self) {
-        // An error means that the thread has already ended.
-        let _ = self.send(Command::Stop);
-        if let Some(thread) = self.thread.take() {
-            // The panic hook has already reported a panic of the thread.
-            let _ = thread.join();
-        }
-    }
-}
-
-fn setup(error: impl std::fmt::Display) -> DragError {
-    DragError::Setup(error.to_string())
+/// Joins the connection of a window as its second user.
+///
+/// # Safety
+///
+/// Both handles must be valid and belong to one window. They must stay valid
+/// until the worker is dropped.
+#[expect(unsafe_code, reason = "the guest uses raw pointers of the window")]
+pub(crate) unsafe fn guest(
+    display: WaylandDisplayHandle,
+    surface: WaylandWindowHandle,
+    on_event: OnEvent,
+) -> Result<Worker, DragError> {
+    // SAFETY: the caller keeps both pointers valid until the worker is dropped.
+    // The thread owns the results, and dropping the worker joins it.
+    let (connection, surface) = unsafe { adopt(display, surface) }?;
+    let (globals, queue) = registry_queue_init::<State>(&connection).map_err(setup)?;
+    let state = State::new(&globals, &queue.handle(), surface, on_event).map_err(setup)?;
+    Worker::spawn(move |inbox| run(&connection, queue, state, inbox)).map_err(setup)
 }
 
 /// Wraps the raw pointers of the window as a guest connection and a surface.
@@ -159,36 +69,28 @@ unsafe fn adopt(
     Ok((connection, surface))
 }
 
-/// The guest thread: serves events and commands until it is told to stop or
-/// the connection fails.
-fn run(
-    connection: &Connection,
-    mut queue: EventQueue<State>,
-    mut state: State,
-    inbox: &Receiver<Command>,
-    mut wake: PipeReader,
-    failed: &AtomicBool,
-) {
+/// Serves events and commands until the window stops the guest or the
+/// connection fails.
+fn run(connection: &Connection, mut queue: EventQueue<State>, mut state: State, inbox: &Inbox) {
     let error = loop {
         if let Err(error) = queue.dispatch_pending(&mut state) {
             break error.to_string();
         }
-        match inbox.try_recv() {
-            Ok(Command::Start(id, list, image)) => {
+        match inbox.take() {
+            Some(Command::Start(id, list, image)) => {
                 state.start(&queue.handle(), id, list, image.as_ref());
                 continue;
             }
-            Ok(Command::Stop) => {
+            Some(Command::Stop) => {
                 drop(state.release());
                 if let Err(error) = connection.flush() {
                     tracing::warn!("cannot clean up after dragging: {error}");
                 }
                 return;
             }
-            // The wake pipe reports the next command.
-            Err(_) => {}
+            None => {}
         }
-        if let Err(error) = wait(connection, &queue, &mut wake) {
+        if let Err(error) = wait(connection, &queue, inbox) {
             break error.to_string();
         }
     };
@@ -196,27 +98,14 @@ fn run(
     // The window still waits for the end of its drags.
     state.cancel_all();
     let on_event = state.release();
-    refuse(inbox, &on_event, failed);
-}
-
-/// Makes later calls of `Guest::start` fail, and cancels the drags that were
-/// asked for before that. Ends with the guest, so that no request goes without
-/// an event.
-fn refuse(inbox: &Receiver<Command>, on_event: &OnEvent, failed: &AtomicBool) {
-    failed.store(true, Ordering::Relaxed);
-    for command in inbox {
-        match command {
-            Command::Start(id, ..) => on_event(id, DragEvent::Cancelled),
-            Command::Stop => return,
-        }
-    }
+    inbox.refuse(&on_event);
 }
 
 /// Sends the queued requests, then sleeps until an event or a command arrives.
 fn wait(
     connection: &Connection,
     queue: &EventQueue<State>,
-    wake: &mut PipeReader,
+    inbox: &Inbox,
 ) -> Result<(), WaylandError> {
     let mut interest = PollFlags::IN;
     match connection.flush() {
@@ -233,7 +122,7 @@ fn wait(
         let socket = guard.connection_fd();
         let mut fds = [
             PollFd::new(&socket, interest),
-            PollFd::from_borrowed_fd(wake.as_fd(), PollFlags::IN),
+            PollFd::from_borrowed_fd(inbox.wake(), PollFlags::IN),
         ];
         match poll(&mut fds, None) {
             Ok(_) => {}
@@ -247,8 +136,7 @@ fn wait(
         )
     };
     if woken {
-        // One byte was written for each command.
-        wake.read_exact(&mut [0]).map_err(WaylandError::Io)?;
+        inbox.clear_wake().map_err(WaylandError::Io)?;
     }
     if readable {
         // Another thread may have read the events first.
@@ -262,53 +150,4 @@ fn wait(
 
 fn would_block(error: &WaylandError) -> bool {
     matches!(error, WaylandError::Io(error) if error.kind() == io::ErrorKind::WouldBlock)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A guest with no thread. The reader keeps its wake pipe open.
-    fn idle_guest() -> (Guest, Receiver<Command>, PipeReader) {
-        let (commands, inbox) = mpsc::channel();
-        let (reader, wake) = io::pipe().unwrap();
-        let guest = Guest {
-            commands,
-            wake,
-            failed: Arc::default(),
-            thread: None,
-        };
-        (guest, inbox, reader)
-    }
-
-    #[test]
-    fn a_drag_after_the_connection_failed_is_an_error() {
-        let (guest, inbox, _reader) = idle_guest();
-        let on_event: OnEvent = Box::new(|_, _| {});
-        guest.send(Command::Stop).unwrap();
-        refuse(&inbox, &on_event, &guest.failed);
-
-        let result = guest.start(DragId(0), String::new(), None);
-
-        assert!(matches!(result, Err(DragError::Closed)));
-    }
-
-    #[test]
-    fn a_drag_that_waits_while_the_connection_fails_is_cancelled() {
-        let (guest, inbox, _reader) = idle_guest();
-        let (sender, events) = mpsc::channel();
-        let on_event: OnEvent = Box::new(move |id, event| sender.send((id, event)).unwrap());
-        for id in [DragId(4), DragId(5)] {
-            guest.start(id, String::new(), None).unwrap();
-        }
-        guest.send(Command::Stop).unwrap();
-
-        refuse(&inbox, &on_event, &guest.failed);
-
-        let cancelled = |id| (DragId(id), DragEvent::Cancelled);
-        assert_eq!(
-            events.try_iter().collect::<Vec<_>>(),
-            [cancelled(4), cancelled(5)]
-        );
-    }
 }

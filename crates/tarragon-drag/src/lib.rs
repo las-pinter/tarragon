@@ -4,7 +4,7 @@
 //! adds the missing half. It is the only workspace crate that may use
 //! `unsafe`, because the window systems hand out raw pointers.
 //!
-//! Only Wayland is supported. Elsewhere [`DragSource::new`] returns
+//! Wayland and X11 are supported. Elsewhere [`DragSource::new`] returns
 //! [`DragError::Unsupported`].
 
 mod image;
@@ -12,6 +12,10 @@ mod image;
 mod uri;
 #[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(target_os = "linux")]
+mod worker;
+#[cfg(target_os = "linux")]
+mod x11;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,6 +23,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
+#[cfg(target_os = "linux")]
+use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
 pub use image::DragImage;
 
@@ -29,6 +35,8 @@ pub enum DropAction {
     Copy,
     /// It moved them. The receiver moves the files itself.
     Move,
+    /// It made links to them.
+    Link,
     /// It did not name an action.
     Unknown,
 }
@@ -45,8 +53,9 @@ type OnEvent = Box<dyn Fn(DragId, DragEvent) + Send>;
 
 /// What happened to a drag.
 ///
-/// The window does not see the button release that ends a drag. The first event
-/// of a drag tells that the button is up. The one exception is `Cancelled`
+/// On Wayland the window does not see the button release that ends a drag. The
+/// first event of a drag tells that the button is up, or that Escape has ended
+/// the drag before that. The one exception is `Cancelled`
 /// because the connection failed: the button may still be down then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DragEvent {
@@ -72,7 +81,7 @@ pub enum DragError {
     /// The window gave no native handle.
     #[error("the window has no native handle: {0}")]
     Handle(#[from] HandleError),
-    /// The compositor connection could not be set up.
+    /// The connection to the window system could not be set up.
     #[error("cannot set up dragging: {0}")]
     Setup(String),
     /// There was no file to drag.
@@ -84,17 +93,17 @@ pub enum DragError {
     /// The drag picture has an unusable size, scale, or byte count.
     #[error("the drag picture is not valid")]
     BadImage,
-    /// The connection to the compositor ended.
+    /// The connection to the window system ended.
     #[error("the connection for dragging has closed")]
     Closed,
 }
 
 /// Starts file drags from one window.
 pub struct DragSource {
-    // The guest uses pointers that belong to the window, so it is declared,
+    // The worker uses pointers that belong to the window, so it is declared,
     // and dropped, before the window.
     #[cfg(target_os = "linux")]
-    guest: wayland::Guest,
+    worker: worker::Worker,
     #[cfg(target_os = "linux")]
     next_id: AtomicU64,
     _window: Arc<dyn Send + Sync>,
@@ -130,11 +139,24 @@ impl DragSource {
     {
         #[cfg(target_os = "linux")]
         {
-            // SAFETY: `Self` holds the window until the guest is dropped, and
-            // the caller drops `Self` before the connection closes.
-            let guest = unsafe { wayland::Guest::new(&*window, Box::new(on_event)) }?;
+            let display = window.display_handle()?.as_raw();
+            let native = window.window_handle()?.as_raw();
+            let on_event: OnEvent = Box::new(on_event);
+            let worker = match (display, native) {
+                (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(surface)) => {
+                    // SAFETY: `Self` holds the window until the worker is
+                    // dropped, and the caller drops `Self` before the
+                    // connection closes.
+                    unsafe { wayland::guest(display, surface, on_event) }
+                }
+                (_, RawWindowHandle::Xlib(handle)) => {
+                    x11::guest(u32::try_from(handle.window).map_err(setup)?, on_event)
+                }
+                (_, RawWindowHandle::Xcb(handle)) => x11::guest(handle.window.get(), on_event),
+                _ => Err(DragError::Unsupported),
+            }?;
             Ok(Self {
-                guest,
+                worker,
                 next_id: AtomicU64::new(0),
                 _window: window,
             })
@@ -161,7 +183,7 @@ impl DragSource {
         #[cfg(target_os = "linux")]
         {
             let id = DragId(self.next_id.fetch_add(1, Ordering::Relaxed));
-            self.guest.start(id, uri::uri_list(paths), image)?;
+            self.worker.start(id, uri::uri_list(paths), image)?;
             Ok(id)
         }
         #[cfg(not(target_os = "linux"))]
@@ -170,6 +192,11 @@ impl DragSource {
             Err(DragError::Unsupported)
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn setup(error: impl std::fmt::Display) -> DragError {
+    DragError::Setup(error.to_string())
 }
 
 fn check_paths(paths: &[PathBuf]) -> Result<(), DragError> {

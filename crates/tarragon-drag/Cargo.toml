@@ -16,10 +16,15 @@ tracing.workspace = true
 wayland-backend.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
+x11rb.workspace = true
 
 [dev-dependencies]
 eframe.workspace = true
 tarragon-ui.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The tests press buttons and keys through the XTEST extension.
+x11rb = { workspace = true, features = ["xtest"] }
 
 # The window system calls need `unsafe`, which the workspace forbids. This
 # crate denies it instead, so each use needs its own `expect` with a reason.

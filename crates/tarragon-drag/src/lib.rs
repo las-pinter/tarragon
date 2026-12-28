@@ -4,14 +4,16 @@
 //! adds the missing half. It is the only workspace crate that may use
 //! `unsafe`, because the window systems hand out raw pointers.
 //!
-//! Wayland and X11 are supported. Elsewhere [`DragSource::new`] returns
-//! [`DragError::Unsupported`].
+//! Wayland, X11, and Windows are supported. Elsewhere [`DragSource::new`]
+//! returns [`DragError::Unsupported`].
 
 mod image;
 #[cfg(target_os = "linux")]
 mod uri;
 #[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(windows)]
+mod win32;
 #[cfg(target_os = "linux")]
 mod worker;
 #[cfg(target_os = "linux")]
@@ -19,12 +21,18 @@ mod x11;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
 #[cfg(target_os = "linux")]
-use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+use raw_window_handle::RawDisplayHandle;
+#[cfg(any(target_os = "linux", windows))]
+use raw_window_handle::RawWindowHandle;
+use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
+#[cfg(windows)]
+use win32::Worker;
+#[cfg(target_os = "linux")]
+use worker::Worker;
 
 pub use image::DragImage;
 
@@ -48,15 +56,16 @@ pub enum DropAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DragId(u64);
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 type OnEvent = Box<dyn Fn(DragId, DragEvent) + Send>;
 
 /// What happened to a drag.
 ///
-/// On Wayland the window does not see the button release that ends a drag. The
-/// first event of a drag tells that the button is up, or that Escape has ended
-/// the drag before that. The one exception is `Cancelled`
-/// because the connection failed: the button may still be down then.
+/// On Wayland and Windows the window does not see the button release that ends
+/// a drag. The first event of a drag tells that the button is up, or that
+/// Escape has ended the drag before that. The one exception is `Cancelled`
+/// because the connection failed, the system refused the drag, or on Windows
+/// another drag still ran: the button may still be down then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DragEvent {
     /// The user dropped the files on another application. It may take any time
@@ -65,8 +74,9 @@ pub enum DragEvent {
     Dropped,
     /// The other application is done with the files.
     Finished(DropAction),
-    /// Nothing took the files, the user cancelled, or the connection failed
-    /// during the drag.
+    /// Nothing took the files, the user cancelled, the connection failed
+    /// during the drag, the system refused the drag, or on Windows another
+    /// drag still ran.
     Cancelled,
     /// The drag did not start, because the left button was not down.
     NotPressed,
@@ -102,9 +112,9 @@ pub enum DragError {
 pub struct DragSource {
     // The worker uses pointers that belong to the window, so it is declared,
     // and dropped, before the window.
-    #[cfg(target_os = "linux")]
-    worker: worker::Worker,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    worker: Worker,
+    #[cfg(any(target_os = "linux", windows))]
     next_id: AtomicU64,
     _window: Arc<dyn Send + Sync>,
 }
@@ -112,12 +122,16 @@ pub struct DragSource {
 impl DragSource {
     /// Connects to the window system of `window`.
     ///
-    /// `on_event` runs on another thread for each event of a drag.
+    /// `on_event` runs for each event of a drag: on another thread on Linux,
+    /// and on the thread of the window on Windows.
+    ///
+    /// On Windows, call this on the thread of the window. The `DragSource`
+    /// stays on that thread.
     ///
     /// # Errors
     ///
     /// Returns an error when the window system is not supported or refuses
-    /// the connection.
+    /// the connection, or when a Windows window belongs to another thread.
     ///
     /// # Safety
     ///
@@ -161,7 +175,18 @@ impl DragSource {
                 _window: window,
             })
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        {
+            let RawWindowHandle::Win32(handle) = window.window_handle()?.as_raw() else {
+                return Err(DragError::Unsupported);
+            };
+            Ok(Self {
+                worker: win32::guest(handle.hwnd.get(), Box::new(on_event))?,
+                next_id: AtomicU64::new(0),
+                _window: window,
+            })
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             drop((window, on_event));
             Err(DragError::Unsupported)
@@ -177,16 +202,20 @@ impl DragSource {
     /// # Errors
     ///
     /// Returns an error when `paths` is empty or holds a relative path, or
-    /// when the connection has closed.
+    /// when the connection has closed. On Windows a missing file is an error
+    /// too.
     pub fn start(&self, paths: &[PathBuf], image: Option<DragImage>) -> Result<DragId, DragError> {
         check_paths(paths)?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             let id = DragId(self.next_id.fetch_add(1, Ordering::Relaxed));
+            #[cfg(target_os = "linux")]
             self.worker.start(id, uri::uri_list(paths), image)?;
+            #[cfg(windows)]
+            self.worker.start(id, paths, image)?;
             Ok(id)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             drop(image);
             Err(DragError::Unsupported)
@@ -194,7 +223,7 @@ impl DragSource {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn setup(error: impl std::fmt::Display) -> DragError {
     DragError::Setup(error.to_string())
 }

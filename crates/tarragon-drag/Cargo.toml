@@ -9,14 +9,18 @@ license.workspace = true
 [dependencies]
 raw-window-handle.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix.workspace = true
-tracing.workspace = true
 wayland-backend.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 x11rb.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+windows-core.workspace = true
 
 [dev-dependencies]
 eframe.workspace = true
@@ -25,6 +29,9 @@ tarragon-ui.workspace = true
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The tests press buttons and keys through the XTEST extension.
 x11rb = { workspace = true, features = ["xtest"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+winit = { workspace = true, features = ["rwh_06"] }
 
 # The window system calls need `unsafe`, which the workspace forbids. This
 # crate denies it instead, so each use needs its own `expect` with a reason.

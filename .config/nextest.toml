@@ -2,12 +2,12 @@
 [profile.default]
 fail-fast = true
 
-# The drag tests share the one pointer of the X server.
+# The drag tests share the one pointer of the screen.
 [test-groups]
 pointer = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = 'package(tarragon-drag) & test(/^x11::tests::/)'
+filter = 'package(tarragon-drag) & test(/^(x11|win32)::tests::/)'
 test-group = 'pointer'
 
 # A CI run reports every failure, not only the first.

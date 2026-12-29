@@ -59,6 +59,16 @@ winit = { version = "=0.30.13", default-features = false }
 # Wayland feature talks to compositors with the data-control protocol and
 # falls back to X11 elsewhere.
 arboard = { version = "=3.7.0", default-features = false, features = ["wayland-data-control"] }
+# Dragging files out of the window. winit cannot start a drag, so
+# `tarragon-drag` talks to the compositor on winit's own connection.
+# `client_system` is the libwayland backend that winit uses, and `dlopen`
+# loads libwayland at run time. winit uses the same crates, except that it has
+# an older rustix.
+raw-window-handle = { version = "=0.6.2", features = ["std"] }
+rustix = { version = "=1.1.6", features = ["event", "fs"] }
+wayland-backend = { version = "=0.3.17", features = ["client_system", "dlopen"] }
+wayland-client = "=0.31.15"
+wayland-protocols = { version = "=0.32.13", features = ["client"] }
 # URL images download over HTTPS with ureq. Default features are off so the
 # bundled Mozilla roots (`webpki-roots`, a CDLA license) stay out; the platform
 # verifier checks certificates through the operating system instead.

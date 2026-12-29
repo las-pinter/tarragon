@@ -490,7 +490,12 @@ fn the_shell_names_a_file_with_a_long_path() {
 
     let data = data::files(std::slice::from_ref(&file)).unwrap();
 
-    assert_eq!(files_in(&data), [plain(&file)]);
+    // The shell may write a long path with short names, such as `AAAAAA~1`.
+    let named: Vec<_> = files_in(&data)
+        .iter()
+        .map(|path| fs::canonicalize(path).unwrap())
+        .collect();
+    assert_eq!(named, [file]);
 }
 
 #[test]

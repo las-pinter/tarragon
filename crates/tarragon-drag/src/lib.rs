@@ -199,6 +199,9 @@ impl DragSource {
     /// The call returns at once. The events of the drag arrive through
     /// `on_event`, with the returned id.
     ///
+    /// Windows may give the other application the short form of a long path,
+    /// such as `C:\PICTUR~1\cat.png`.
+    ///
     /// # Errors
     ///
     /// Returns an error when `paths` is empty or holds a relative path, or

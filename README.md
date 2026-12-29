@@ -195,6 +195,9 @@ Tarragon is already running, the folder opens in that window.
   or Ctrl+V. Double-click a label or note to edit it. Drag a corner handle to
   resize an item, or an end handle to move one end of an arrow or a line.
   **Export PNG** saves the board or the selection.
+- **Drag files out.** Drag a selected thumbnail to take the whole selection
+  along, or any other thumbnail to take only that file. The app you drop the
+  files on decides whether to open, copy, or move them. Press Escape to cancel.
 - **Copy and paste.** On Linux, copied files stay on the clipboard while
   Tarragon runs.
 

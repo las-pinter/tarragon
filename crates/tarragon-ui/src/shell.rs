@@ -289,6 +289,12 @@ impl Shell {
         self.gallery.take_open_request()
     }
 
+    /// Return the files once after the user began to drag tiles, and clear the
+    /// request.
+    pub fn take_drag_request(&mut self) -> Option<crate::gallery::DragRequest> {
+        self.gallery.take_drag_request()
+    }
+
     /// Show or hide the Log panel. Returns the new state.
     pub fn toggle_log(&mut self) -> bool {
         self.toggle(Pane::Log)

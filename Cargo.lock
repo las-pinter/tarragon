@@ -2987,6 +2987,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-wlr",
  "windows",
  "windows-core",
  "winit",

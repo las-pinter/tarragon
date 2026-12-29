@@ -9,6 +9,8 @@ mod drags;
 mod icon;
 mod send;
 mod state;
+#[cfg(test)]
+mod tests;
 
 use std::io;
 

@@ -48,9 +48,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb
       - name: Test the system clipboard on Xvfb
         run: xvfb-run -a cargo nextest run --run-ignored only -E 'test(the_system_clipboard_round_trips_a_file_list)'
-      # These tests are ignored by default too: they move the pointer.
-      - name: Test dragging files out on Xvfb
-        run: xvfb-run -a cargo nextest run -p tarragon-drag --run-ignored only
+      # These tests are ignored by default too. The X11 tests move the pointer,
+      # and each Wayland test starts a headless Sway.
+      - name: Install Sway
+        run: sudo apt-get install -y --no-install-recommends sway
+      - name: Test dragging files out on Xvfb and Sway
+        run: xvfb-run -a cargo nextest run --profile ci -p tarragon-drag --run-ignored only
       - name: Check dependencies
         run: cargo deny check
       # The default fonts crate carries licenses that are off the allowlist.

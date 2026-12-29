@@ -10,6 +10,12 @@ pointer = { max-threads = 1 }
 filter = 'package(tarragon-drag) & test(/^(x11|win32)::tests::/)'
 test-group = 'pointer'
 
+# These tests wait for a compositor. One that stops answering must not hold
+# the run.
+[[profile.default.overrides]]
+filter = 'package(tarragon-drag) & test(/^wayland::tests::/)'
+slow-timeout = { period = "30s", terminate-after = 2 }
+
 # A CI run reports every failure, not only the first.
 [profile.ci]
 fail-fast = false

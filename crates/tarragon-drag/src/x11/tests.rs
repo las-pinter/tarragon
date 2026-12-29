@@ -4,7 +4,7 @@
 //! their own:
 //!
 //! ```sh
-//! xvfb-run -a cargo nextest run -p tarragon-drag --run-ignored only
+//! xvfb-run -a cargo nextest run -p tarragon-drag --run-ignored only x11::
 //! ```
 
 use std::path::PathBuf;

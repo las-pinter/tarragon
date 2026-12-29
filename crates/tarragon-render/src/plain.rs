@@ -11,7 +11,7 @@ use std::path::Path;
 use image::ImageReader;
 use tarragon_core::error::RenderError;
 
-use crate::limits::{MAX_PLAIN_ALLOC_BYTES, MAX_PLAIN_EDGE, decode_with_limits};
+use crate::limits::decode_with_limits;
 use crate::renderer::{RenderOptions, RenderedImage};
 
 /// Decode `path` to a `DynamicImage` with the EXIF orientation applied.
@@ -49,5 +49,5 @@ pub fn render_plain_image_with(
             path: path.to_path_buf(),
             source,
         })?;
-    decode_with_limits(path, reader, MAX_PLAIN_EDGE, MAX_PLAIN_ALLOC_BYTES)
+    decode_with_limits(path, reader)
 }

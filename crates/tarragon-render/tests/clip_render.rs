@@ -50,13 +50,18 @@ impl Seek for CountingReader {
     }
 }
 
+/// Encode a blank canvas of the given size as a PNG.
+fn blank_png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    DynamicImage::new_rgba8(width, height)
+        .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
+        .expect("the png encodes");
+    bytes
+}
+
 /// Encode a small PNG that fits on one database page.
 fn small_png() -> Vec<u8> {
-    let mut bytes = Vec::new();
-    DynamicImage::new_rgba8(5, 4)
-        .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
-        .expect("the small png encodes");
-    bytes
+    blank_png(5, 4)
 }
 
 /// Write bytes to a file in a temporary folder and return the path.
@@ -118,6 +123,27 @@ fn a_small_preview_without_overflow_renders() {
     );
     let rendered = render_clip_image(&path).expect("the small preview renders");
     assert_eq!((rendered.width(), rendered.height()), (5, 4));
+}
+
+#[test]
+fn a_gray_preview_is_not_copied_into_a_larger_format() {
+    let mut png = Vec::new();
+    DynamicImage::new_luma8(5, 4)
+        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+        .expect("the png encodes");
+    let folder = fixture::TempDir::new("gray");
+    let path = write_temp(&folder, "gray.clip", &fixture::build_clip(&png, 0, 0));
+    let rendered = render_clip_image(&path).expect("the gray preview renders");
+    assert_eq!(rendered.color(), image::ColorType::L8);
+}
+
+#[test]
+fn a_preview_wider_than_the_default_full_tier_renders_at_its_own_size() {
+    let folder = fixture::TempDir::new("wide");
+    let clip = fixture::build_clip(&blank_png(9160, 16), 0, 0);
+    let path = write_temp(&folder, "wide.clip", &clip);
+    let rendered = render_clip_image(&path).expect("the wide preview renders");
+    assert_eq!((rendered.width(), rendered.height()), (9160, 16));
 }
 
 #[test]

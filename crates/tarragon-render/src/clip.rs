@@ -8,7 +8,8 @@
 //!
 //! A file with no embeddable preview takes the typed error path: the caller
 //! shows the error card. Streamed reads keep memory bounded for multi-gigabyte
-//! documents.
+//! documents. The preview decodes under the shared size limits, and the
+//! database reader refuses a preview PNG above its own payload cap.
 
 #[cfg(test)]
 mod loop_tests;
@@ -18,12 +19,12 @@ mod sqlite;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use image::{ColorType, DynamicImage, ImageFormat, ImageReader};
+use image::{ImageFormat, ImageReader};
 use tarragon_core::error::RenderError;
 
 use self::record::{Value, column_index, parse_record};
 use self::sqlite::{Database, DbError};
-use crate::limits::{MAX_DECODE_ALLOC_BYTES, MAX_DOCUMENT_EDGE, decode_with_limits};
+use crate::limits::decode_with_limits;
 use crate::renderer::{RenderOptions, RenderedImage};
 
 /// The SQLite header magic that marks the embedded database.
@@ -165,14 +166,13 @@ fn extract_png(blob: &[u8]) -> Option<&[u8]> {
     }
 }
 
-/// Decode the PNG bytes and keep an 8-bit RGB or RGBA image as it is.
+/// Decode the PNG bytes.
+///
+/// The image keeps its own color type: a conversion here would allocate a
+/// second canvas that the size limits do not cover.
 fn decode_png(path: &Path, png: &[u8]) -> Result<RenderedImage, RenderError> {
     let reader = ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
-    let image = decode_with_limits(path, reader, MAX_DOCUMENT_EDGE, MAX_DECODE_ALLOC_BYTES)?;
-    Ok(match image.color() {
-        ColorType::Rgb8 | ColorType::Rgba8 => image,
-        _ => DynamicImage::ImageRgba8(image.to_rgba8()),
-    })
+    decode_with_limits(path, reader)
 }
 
 /// Scan the stream in chunks and return the offset of the SQLite header.

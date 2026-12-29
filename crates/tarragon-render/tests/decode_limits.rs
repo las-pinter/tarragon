@@ -75,17 +75,17 @@ fn a_canvas_far_above_the_byte_cap_is_refused() {
 }
 
 #[test]
-fn a_canvas_just_above_the_plain_cap_is_refused() {
+fn a_canvas_just_above_the_byte_cap_is_refused() {
     // 20000 x 20000 x 3 bytes is 1.2 GB, above 1 GiB.
     let reason = reason_for("above", 20_000, 20_000);
     assert!(reason.contains("byte cap"), "{reason}");
 }
 
 #[test]
-fn a_canvas_between_the_document_cap_and_the_plain_cap_passes_the_check() {
-    // 14000 x 14000 x 3 bytes is 588 MB: above 512 MiB, below 1 GiB. The
-    // byte check lets it through, so the error comes from the missing pixels.
-    let reason = reason_for("between", 14_000, 14_000);
+fn a_large_canvas_below_the_byte_cap_passes_the_check() {
+    // 14000 x 14000 x 3 bytes is 588 MB, below 1 GiB. The byte check lets it
+    // through, so the error comes from the missing pixels.
+    let reason = reason_for("below", 14_000, 14_000);
     assert!(!reason.contains("byte cap"), "{reason}");
 }
 

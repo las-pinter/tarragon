@@ -4,10 +4,11 @@
 //! `mergedimage.png` member, a preview-only archive falls back to
 //! `preview.png`, the merge-wins rule holds, only exact root-level member names
 //! match, a deflated member decodes, an EXIF orientation swaps the size, a
-//! wrong CRC and a corrupt deflate stream map to `Decode`, a canvas header
-//! above the edge maps to `Decode`, a canvas header on the edge passes the
-//! dimension gate, and a malformed or missing file takes the typed error path
-//! instead of a panic.
+//! wrong CRC and a corrupt deflate stream map to `Decode`, a canvas wider than
+//! the default full tier renders at its own size, a canvas header above the edge
+//! cap maps to `Decode`, a canvas header on the edge cap passes the dimension
+//! gate, and a malformed or missing file takes the typed error path instead of a
+//! panic.
 //!
 //! The fixture lives in `tests/fixtures/kra/`. Its builder is in
 //! `tests/kra_fixture/`, and the check test keeps the committed bytes and the
@@ -200,13 +201,28 @@ fn a_corrupt_deflate_stream_takes_the_decode_error_path() {
 }
 
 #[test]
-fn an_oversized_canvas_header_takes_the_decode_error_path() {
+fn a_canvas_wider_than_the_default_full_tier_renders_at_its_own_size() {
+    let folder = fixture::TempDir::new("wide-canvas");
+    let path = write_temp(&folder, "wide.kra", &fixture::build_blank_canvas(9160, 16));
+    let rendered = render_kra_image(&path).expect("the wide canvas renders");
+    assert_eq!((rendered.width(), rendered.height()), (9160, 16));
+}
+
+#[test]
+fn a_canvas_one_pixel_too_wide_takes_the_decode_error_path() {
+    assert_size_is_refused(32_769, 1);
+}
+
+#[test]
+fn a_canvas_one_pixel_too_tall_takes_the_decode_error_path() {
+    assert_size_is_refused(1, 32_769);
+}
+
+/// Render a header-only canvas and expect the dimension gate to refuse it.
+fn assert_size_is_refused(width: u32, height: u32) {
     let folder = fixture::TempDir::new("oversized-canvas");
-    let path = write_temp(
-        &folder,
-        "oversized-canvas.kra",
-        &fixture::build_oversized_canvas(),
-    );
+    let archive = fixture::build_header_only(width, height);
+    let path = write_temp(&folder, "oversized-canvas.kra", &archive);
     let result = render_kra_image(&path);
     match result {
         Err(RenderError::Decode { reason, .. }) => {
@@ -225,21 +241,17 @@ fn a_canvas_on_the_edge_passes_the_dimension_gate() {
     let path = write_temp(
         &folder,
         "boundary-canvas.kra",
-        &fixture::build_boundary_canvas(),
+        &fixture::build_header_only(32_768, 1),
     );
     let result = render_kra_image(&path);
     // The member holds no image data, so the decode must fail on the missing
-    // IDAT chunk, not on an edge or a byte cap.
+    // IDAT chunk, not on the edge cap.
     match result {
         Err(RenderError::Decode { reason, .. }) => {
             let reason = reason.to_lowercase();
             assert!(
                 reason.contains("idat or fdat chunk is missing"),
                 "the decode must fail on the missing image data: {reason}"
-            );
-            assert!(
-                !reason.contains("byte cap"),
-                "the byte cap must not reject 8192 pixels: {reason}"
             );
         }
         other => panic!("the header-only member must fail at decode: {other:?}"),

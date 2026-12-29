@@ -12,9 +12,9 @@
 //! ZIP handle skips the CRC check on a stored member, so stored bytes reach the
 //! PNG decoder unchecked.
 //!
-//! Every decode is bounded. The 8192 pixel edge is the enforced bound: the PNG
-//! decoder rejects a canvas wider or taller than it. The decoder byte check is
-//! unreachable defence in depth today, and it guards the cap if the edge rises.
+//! Every decode is bounded by the shared size limits, the same as for a plain
+//! image file. A compressed member must also fit the spool cap, so a canvas
+//! within the size limits is refused when its PNG is larger than that.
 //!
 //! A document with neither member, or with member bytes that do not decode,
 //! takes the typed error path: the caller shows the error card. The renderer
@@ -28,7 +28,7 @@ use tarragon_core::error::RenderError;
 use zip::ZipArchive;
 use zip::result::ZipError;
 
-use crate::limits::{MAX_DECODE_ALLOC_BYTES, MAX_DOCUMENT_EDGE, decode_with_limits};
+use crate::limits::decode_with_limits;
 use crate::renderer::{RenderOptions, RenderedImage};
 
 /// The flattened canvas member. It wins when both members exist.
@@ -37,10 +37,10 @@ const MERGED_MEMBER: &str = "mergedimage.png";
 const PREVIEW_MEMBER: &str = "preview.png";
 /// The largest member payload the renderer spools, in bytes.
 ///
-/// A 16-bit RGBA canvas at the 8192 pixel edge decodes to 512 MiB. A stored
-/// PNG member is larger than that decoded buffer by one filter byte per row
-/// plus chunk framing, so the member cap sits above the decoder cap.
+/// The spooled PNG stays in memory beside the decoded canvas, so this cap adds
+/// to the decoder cap. It bounds the compressed PNG, not the canvas.
 const MAX_MEMBER_BYTES: u64 = 600 * 1024 * 1024;
+
 /// Render a `.kra` file to a `DynamicImage`.
 ///
 /// The renderer reads `mergedimage.png` when the archive holds it and falls
@@ -130,7 +130,7 @@ fn member_too_large(path: &Path, name: &str) -> RenderError {
 /// Decode the member PNG and apply the EXIF orientation.
 fn decode_png<R: BufRead + Seek>(path: &Path, reader: R) -> Result<RenderedImage, RenderError> {
     let reader = ImageReader::with_format(reader, ImageFormat::Png);
-    decode_with_limits(path, reader, MAX_DOCUMENT_EDGE, MAX_DECODE_ALLOC_BYTES)
+    decode_with_limits(path, reader)
 }
 
 /// Build a decode error with a reason.

@@ -20,8 +20,8 @@ pub type RenderedImage = DynamicImage;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RenderOptions {
     /// The most pixels on the longest edge of the result. Only the PSD
-    /// renderer honors it today; the other formats keep their own limits, and
-    /// the cache tiers cap their results.
+    /// renderer honors it today; the other formats share fixed size limits,
+    /// and the cache tiers cap their results.
     pub edge_cap: u32,
 }
 

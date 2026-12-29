@@ -170,14 +170,15 @@ pub fn build_corrupt_deflate_stream() -> Vec<u8> {
     bytes
 }
 
-/// Build an archive whose member declares a canvas larger than the full tier.
-pub fn build_oversized_canvas() -> Vec<u8> {
-    build_archive(&[(MERGED_MEMBER, &oversized_canvas_png())])
+/// Build an archive whose deflated member is a blank canvas of the given size.
+pub fn build_blank_canvas(width: u32, height: u32) -> Vec<u8> {
+    let canvas = png(&DynamicImage::new_rgba8(width, height));
+    build_archive_with(CompressionMethod::Deflated, &[(MERGED_MEMBER, &canvas)])
 }
 
-/// Build an archive whose member declares a canvas on the full-tier edge.
-pub fn build_boundary_canvas() -> Vec<u8> {
-    build_archive(&[(MERGED_MEMBER, &boundary_canvas_png())])
+/// Build an archive whose member is a PNG header of the given size, no data.
+pub fn build_header_only(width: u32, height: u32) -> Vec<u8> {
+    build_archive(&[(MERGED_MEMBER, &header_only_png(width, height))])
 }
 
 /// Build an archive whose only image member carries orientation 6.
@@ -261,29 +262,11 @@ fn png(image: &DynamicImage) -> Vec<u8> {
     bytes
 }
 
-/// Build a PNG that declares an oversized 8-bit RGBA canvas in its header.
-///
-/// The data stream is empty, so only the header can reject this member.
-pub fn oversized_canvas_png() -> Vec<u8> {
-    /// One pixel above the full-tier 8192 edge on both sides.
-    const OVERSIZED_EDGE: u32 = 9000;
-    header_only_png(OVERSIZED_EDGE)
-}
-
-/// Build a PNG that declares an 8-bit RGBA canvas on the 8192 pixel edge.
-///
-/// The header is the only content, so the edge gate alone decides the outcome.
-pub fn boundary_canvas_png() -> Vec<u8> {
-    /// The full-tier edge, taken exactly.
-    const BOUNDARY_EDGE: u32 = 8192;
-    header_only_png(BOUNDARY_EDGE)
-}
-
-/// Build a PNG with an 8-bit RGBA header of the given square edge and no data.
-fn header_only_png(edge: u32) -> Vec<u8> {
+/// Build a PNG with an 8-bit RGBA header of the given size and no data.
+fn header_only_png(width: u32, height: u32) -> Vec<u8> {
     let mut header = Vec::new();
-    header.extend_from_slice(&edge.to_be_bytes());
-    header.extend_from_slice(&edge.to_be_bytes());
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
     header.extend_from_slice(&[8, 6, 0, 0, 0]);
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);

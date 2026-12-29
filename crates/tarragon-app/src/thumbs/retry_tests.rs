@@ -72,6 +72,56 @@ fn a_retry_while_the_open_runs_queues_nothing() {
 }
 
 #[test]
+fn a_retry_during_other_work_runs_after_it() {
+    let (render, calls) = failing_once();
+    let mut rig = Rig::with_render("retry-working", None, render);
+    let folder = rig.folder("one", &["a.png"]);
+    let file = folder.join("a.png");
+    rig.thumbs.navigate(folder);
+    assert!(rig.settle().starts_with("1 tiles settled, 1 failed"));
+    rig.thumbs.upkeep_at_start(0);
+    // The slot stays taken until a later frame collects the finished work.
+    rig.thumbs.before_draw(&rig.ctx, &mut rig.gallery);
+    assert_eq!(rig.thumbs.is_working(), Some(Work::Upkeep));
+
+    rig.thumbs.retry(&HashSet::from([file.clone()]));
+    let start = Instant::now();
+    while rig.thumbs.failure(&file).is_some() {
+        rig.thumbs.before_draw(&rig.ctx, &mut rig.gallery);
+        assert!(start.elapsed() < Duration::from_secs(30), "no retry result");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_second_retry_joins_the_waiting_one() {
+    let mut rig = Rig::new("retry-joins", None);
+    let (a, b) = (rig.dir.0.join("a.png"), rig.dir.0.join("b.png"));
+
+    rig.thumbs.retry(&HashSet::from([a.clone()]));
+    rig.thumbs.retry(&HashSet::from([b.clone()]));
+
+    let Some(work::Queued::Retry { keys }) = &rig.thumbs.queued else {
+        panic!("no retry waits");
+    };
+    assert_eq!(*keys, HashSet::from([a, b]));
+}
+
+#[test]
+fn a_retry_does_not_replace_a_waiting_purge() {
+    let mut rig = Rig::new("retry-keeps", None);
+    rig.thumbs.purge(rig.dir.0.join("data"));
+
+    rig.thumbs.retry(&HashSet::from([rig.dir.0.join("a.png")]));
+
+    assert!(matches!(
+        rig.thumbs.queued,
+        Some(work::Queued::Purge { .. })
+    ));
+}
+
+#[test]
 fn a_retry_runs_on_the_work_thread_not_in_the_click() {
     let (render, _calls) = failing_once();
     let mut rig = Rig::with_render("retry-work", None, render);

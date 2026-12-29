@@ -22,6 +22,7 @@ use crate::tag_manager::TagManager;
 pub use crate::tag_manager::{TagManagerEvent, TagRow};
 use crate::tokens;
 pub use context_menu::GridMenuEvent;
+pub use drag::DragRequest;
 pub use empty::EmptyKind;
 use keys::Debouncer;
 pub use scroll::scroll_offset;
@@ -29,6 +30,7 @@ pub use view::Scope;
 
 mod context_menu;
 mod delete_dialog;
+mod drag;
 mod empty;
 mod header;
 mod info;
@@ -132,6 +134,10 @@ pub struct Gallery {
     search_focus_requested: bool,
     /// The image path that waits for the app to open it, or none.
     open_request: Option<PathBuf>,
+    /// The file of the tile under a press that may become a drag, or none.
+    pressed_tile: Option<PathBuf>,
+    /// The files that wait for the app to drag them out, or none.
+    drag_request: Option<DragRequest>,
     /// The folder that opens, which the header names early.
     opening: loading::Loading,
     /// The notice line at the foot of the gallery.
@@ -186,6 +192,8 @@ impl Gallery {
             open_folder_requested: false,
             search_focus_requested: false,
             open_request: None,
+            pressed_tile: None,
+            drag_request: None,
             opening: loading::Loading::default(),
             notice: notice::Notice::default(),
             tile_menu: context_menu::TileMenu::default(),
@@ -468,6 +476,7 @@ impl Gallery {
         );
         self.scroll_info = response.scroll;
         self.record_painted();
+        self.follow_press(ui, response.press);
         if let Some(click) = response.click {
             self.apply_grid_click(click);
         }

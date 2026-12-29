@@ -10,13 +10,15 @@
 
 use std::ops::Range;
 
-use egui::{Modifiers, Rect, ScrollArea, Sense, Ui, Vec2, pos2, vec2};
+use egui::{Modifiers, PointerButton, Pos2, Rect, ScrollArea, Sense, Ui, Vec2, pos2, vec2};
 
 use crate::{theme, tokens};
 
 mod cell;
 pub(crate) use cell::tile_id;
 mod items;
+mod scroll;
+use scroll::MouseHold;
 mod selection;
 
 #[cfg(test)]
@@ -209,6 +211,8 @@ pub struct CellClick {
 pub struct GridResponse {
     /// Number of cells built this frame.
     pub painted: usize,
+    /// The cell that got a press of the primary button this frame, if any.
+    pub press: Option<CellClick>,
     /// The cell clicked this frame, if any.
     pub click: Option<CellClick>,
     /// The tile that got a double-click this frame, if any.
@@ -282,7 +286,10 @@ impl VirtualGrid {
         let mut painted = 0usize;
         let mut empty_click = false;
 
-        let area = ScrollArea::vertical().auto_shrink([false, false]);
+        let mouse = MouseHold::begin(ui);
+        let area = ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .scroll_source(mouse.source());
         let area = match scroll {
             Scroll::Pin(scroll_y) => area.scroll_offset(vec2(0.0, scroll_y)),
             Scroll::Keep | Scroll::Reveal(_) => area,
@@ -293,6 +300,7 @@ impl VirtualGrid {
         let output = ui.scope(|ui| {
             ui.spacing_mut().scroll = scroll_style();
             theme::scroll_area_viewport(ui, area, |ui, viewport| {
+                mouse.stop_roll(ui);
                 // The inner width excludes the scrollbar, so the columns fit.
                 // The edge leaves room for the outlines on every side.
                 let metrics = self
@@ -335,6 +343,7 @@ impl VirtualGrid {
             })
         });
         let output = output.inner;
+        mouse.end(ui, &output.state);
         let info = ScrollInfo {
             offset: output.state.offset.y,
             content: output.content_size.y,
@@ -401,6 +410,8 @@ impl VirtualGrid {
         selection: &Selection,
         mut painted_items: Option<&mut Vec<usize>>,
     ) -> GridResponse {
+        let pressed_at = pressed_at(ui);
+        let mut press = None;
         let mut click = None;
         let mut double_click = None;
         let mut secondary_click = None;
@@ -425,6 +436,9 @@ impl VirtualGrid {
                     position,
                     modifiers: ui.input(|input| input.modifiers),
                 };
+                if pressed_at.is_some_and(|at| rect.contains(at) && ui.clip_rect().contains(at)) {
+                    press = Some(hit());
+                }
                 if response.clicked() {
                     click = Some(hit());
                 }
@@ -437,6 +451,7 @@ impl VirtualGrid {
             });
         GridResponse {
             painted,
+            press,
             click,
             double_click,
             secondary_click,
@@ -444,6 +459,23 @@ impl VirtualGrid {
             scroll: scroll_info,
         }
     }
+}
+
+/// Where the primary button went down this frame, unless a menu or a dialog
+/// lies over that place.
+///
+/// The place comes from the pointer and not from the tile response: the
+/// response forgets a press that already moved too far for a click.
+fn pressed_at(ui: &Ui) -> Option<Pos2> {
+    let at = ui.input(|input| {
+        let pointer = &input.pointer;
+        pointer
+            .button_pressed(PointerButton::Primary)
+            .then(|| pointer.press_origin())
+            .flatten()
+    })?;
+    let top = ui.ctx().layer_id_at(at);
+    top.is_none_or(|layer| layer == ui.layer_id()).then_some(at)
 }
 
 /// Index of the first cell row or column that touches a coordinate.

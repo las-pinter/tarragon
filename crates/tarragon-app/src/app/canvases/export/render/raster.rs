@@ -107,7 +107,12 @@ pub(super) fn draw_segment(image: &mut RgbaImage, from: Pos2, to: Pos2, width: f
 
 /// Fill a rounded rectangle with a premultiplied colour.
 #[expect(clippy::cast_precision_loss, reason = "pixel indices as centres")]
-pub(super) fn fill_round_rect(image: &mut RgbaImage, rect: Rect, radius: f32, color: Color32) {
+pub(in crate::app) fn fill_round_rect(
+    image: &mut RgbaImage,
+    rect: Rect,
+    radius: f32,
+    color: Color32,
+) {
     let (x0, x1) = pixel_range(
         rect.min.x,
         rect.max.x,

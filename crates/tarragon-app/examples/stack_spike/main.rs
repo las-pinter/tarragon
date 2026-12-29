@@ -209,8 +209,8 @@ impl Spike {
             let info = state.adapter.get_info();
             format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
         } else if frame.gl().is_some() {
-            // The workspace forbids unsafe code, and glow needs it to read the
-            // driver name. The run script prints `glxinfo` when it exists.
+            // glow needs unsafe code to read the driver name, and this example
+            // uses none. The run script prints `glxinfo` when it exists.
             "OpenGL through glow (driver name not read)".to_owned()
         } else {
             "unknown".to_owned()

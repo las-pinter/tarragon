@@ -47,7 +47,7 @@ fn trash_helper_child() {
 #[test]
 fn trash_moves_the_file_into_the_trash_home() {
     // The trash crate reads XDG_DATA_HOME from the process environment, and
-    // `unsafe_code` is forbidden here, so the variable cannot be set in this
+    // `unsafe_code` is denied here, so the variable cannot be set in this
     // process. A child process of this test binary gets its own environment, so
     // no other test sees it and it holds under `cargo test` as well as nextest.
     // The file and the trash home share one temp folder, so they share a mount

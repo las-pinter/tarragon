@@ -7,7 +7,7 @@
 //! - `large_canvas_edge_cap_px` applies at once to new renders and cache writes.
 //! - `cache_cap_gb` applies at once: a changed cap evicts down to it when
 //!   no render runs. `cache_dir` applies at the next start.
-//! - `update_check` applies at the next start.
+//! - `update_check` applies at the next look for a new version, within an hour.
 //! - `cache_format`, `tile_grid`, and `max_psd_workers` are saved, but no code
 //!   reads them yet.
 

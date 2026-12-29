@@ -320,20 +320,6 @@ impl Thumbs {
         self.feed.failure(path).cloned()
     }
 
-    /// Render the failed files again. The retry reads the files, which can
-    /// stall on a dead mount, so it runs on the work thread. It needs an idle
-    /// pipeline and no waiting work: otherwise the call does nothing and the
-    /// user clicks again.
-    pub fn retry(&mut self, paths: &HashSet<PathBuf>) {
-        if !matches!(self.slot, Slot::Idle(_)) || self.queued.is_some() {
-            return;
-        }
-        self.queued = Some(work::Queued::Retry {
-            keys: paths.clone(),
-        });
-        (self.repaint)();
-    }
-
     /// The writer's store epoch. A change means new rows or color tags are
     /// committed.
     #[must_use]

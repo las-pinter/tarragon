@@ -3,6 +3,7 @@
 mod context_menu;
 mod debounce;
 mod delete_dialog;
+mod drag;
 mod empty;
 mod empty_card_menu;
 mod empty_space_menu;

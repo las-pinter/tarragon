@@ -110,7 +110,8 @@ copy, and copies its tags, canvases, and settings when you name its folder.
 
 - **Update.** Tarragon looks for a new version once a day and shows a bar with
   an **Update** button. Nothing installs without your click, and you can turn
-  the check off in Preferences. In a terminal, run `tarragon update`.
+  the check off in Preferences. A check that gets no answer is repeated every
+  hour. In a terminal, run `tarragon update`.
 - **Go back.** `tarragon update --rollback` returns to the version before.
 - **Uninstall.** `tarragon uninstall` removes the program and keeps your tags,
   canvases, and settings.
@@ -121,13 +122,13 @@ Tarragon needs a few system packages at run time. See
 <details>
 <summary><b>Portable copy</b></summary>
 
-Download `tarragon-0.8.1-linux-x86_64-portable.zip` and its `.sha256` file.
+Download `tarragon-0.9.0-linux-x86_64-portable.zip` and its `.sha256` file.
 Then run:
 
 ```sh
-sha256sum -c tarragon-0.8.1-linux-x86_64-portable.zip.sha256
-unzip tarragon-0.8.1-linux-x86_64-portable.zip
-cd tarragon-0.8.1-linux-x86_64-portable
+sha256sum -c tarragon-0.9.0-linux-x86_64-portable.zip.sha256
+unzip tarragon-0.9.0-linux-x86_64-portable.zip
+cd tarragon-0.9.0-linux-x86_64-portable
 ./tarragon
 ```
 
@@ -147,14 +148,14 @@ curl -fsSL https://raw.githubusercontent.com/las-pinter/tarragon/main/install.sh
 
 ### Windows (preview)
 
-Download `tarragon-0.8.1-windows-x86_64-portable.zip` and its `.sha256` file.
+Download `tarragon-0.9.0-windows-x86_64-portable.zip` and its `.sha256` file.
 Compare the two hashes, then extract the zip and run `tarragon.exe`:
 
 ```powershell
-(Get-FileHash tarragon-0.8.1-windows-x86_64-portable.zip -Algorithm SHA256).Hash.ToLower()
-Get-Content tarragon-0.8.1-windows-x86_64-portable.zip.sha256
-Expand-Archive tarragon-0.8.1-windows-x86_64-portable.zip -DestinationPath .
-.\tarragon-0.8.1-windows-x86_64-portable\tarragon.exe
+(Get-FileHash tarragon-0.9.0-windows-x86_64-portable.zip -Algorithm SHA256).Hash.ToLower()
+Get-Content tarragon-0.9.0-windows-x86_64-portable.zip.sha256
+Expand-Archive tarragon-0.9.0-windows-x86_64-portable.zip -DestinationPath .
+.\tarragon-0.9.0-windows-x86_64-portable\tarragon.exe
 ```
 
 The `data/` folder turns on portable mode, the same as on Linux. The build is
@@ -162,7 +163,8 @@ unsigned, so Windows SmartScreen may warn; choose **More info → Run anyway**.
 It needs no Visual C++ Redistributable. The app opens without a console
 window, so command-line output such as `--version` or an error message is not
 shown in a terminal. Tarragon asks GitHub once a day for a new version and
-shows a link to it; you can turn this off in Preferences.
+shows a link to it, and repeats a check without an answer every hour; you can
+turn this off in Preferences.
 
 ## Quick start
 
@@ -193,6 +195,9 @@ Tarragon is already running, the folder opens in that window.
   or Ctrl+V. Double-click a label or note to edit it. Drag a corner handle to
   resize an item, or an end handle to move one end of an arrow or a line.
   **Export PNG** saves the board or the selection.
+- **Drag files out.** Drag a selected thumbnail to take the whole selection
+  along, or any other thumbnail to take only that file. The app you drop the
+  files on decides whether to open, copy, or move them. Press Escape to cancel.
 - **Copy and paste.** On Linux, copied files stay on the clipboard while
   Tarragon runs.
 

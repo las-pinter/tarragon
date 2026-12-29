@@ -191,6 +191,28 @@ impl Thumbs {
         true
     }
 
+    /// Render the failed files again. The retry reads the files, which can
+    /// stall on a dead mount, so it runs on the work thread. While other work
+    /// runs it waits: an eviction starts by itself, and the click must not get
+    /// lost behind it. It joins a waiting retry. While an open runs, or when
+    /// other work waits already, the call does nothing and the user clicks
+    /// again.
+    pub fn retry(&mut self, paths: &HashSet<PathBuf>) {
+        if !matches!(self.slot, Slot::Idle(_) | Slot::Working { .. }) {
+            return;
+        }
+        match &mut self.queued {
+            None => {
+                self.queued = Some(Queued::Retry {
+                    keys: paths.clone(),
+                });
+            }
+            Some(Queued::Retry { keys }) => keys.extend(paths.iter().cloned()),
+            Some(_) => return,
+        }
+        (self.repaint)();
+    }
+
     /// The work that runs now, for the status bar.
     #[must_use]
     pub fn is_working(&self) -> Option<Work> {

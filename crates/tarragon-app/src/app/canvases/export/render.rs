@@ -17,10 +17,10 @@ mod raster;
 mod save;
 mod text;
 
-use raster::{
-    blend_pixel, draw_segment, fill_round_rect, pixel_range, pixel_rect, stroke_round_rect,
-};
+pub(in crate::app) use raster::fill_round_rect;
+use raster::{blend_pixel, draw_segment, pixel_range, pixel_rect, stroke_round_rect};
 pub(super) use save::save;
+pub(in crate::app) use text::paint_galley;
 
 /// Why an export could not be written, and the file it meant to write.
 #[derive(Debug)]

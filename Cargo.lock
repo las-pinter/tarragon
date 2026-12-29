@@ -2918,6 +2918,7 @@ dependencies = [
  "tarragon-canvas",
  "tarragon-core",
  "tarragon-db",
+ "tarragon-drag",
  "tarragon-render",
  "tarragon-scan",
  "tarragon-ui",

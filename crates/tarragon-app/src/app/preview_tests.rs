@@ -244,16 +244,18 @@ fn a_file_without_a_cache_row_shows_details_until_the_store_fires() {
 
 #[test]
 fn dropping_the_app_with_a_request_in_flight_ends() {
-    let mut rig = Rig::new(&["a.png", "b.png"], &["a.png", "b.png"], 9);
-    rig.click("a.png", false);
-    rig.click("b.png", true);
-    let (done, ended) = std::sync::mpsc::channel();
-    let app = rig.app;
+    let (step, steps) = std::sync::mpsc::channel();
+    // The app stays on the thread that made it.
     std::thread::spawn(move || {
-        drop(app);
-        let _ = done.send(());
+        let mut rig = Rig::new(&["a.png", "b.png"], &["a.png", "b.png"], 9);
+        rig.click("a.png", false);
+        rig.click("b.png", true);
+        let _ = step.send(());
+        drop(rig.app);
+        let _ = step.send(());
     });
-    ended
+    steps.recv().expect("the app has a request in flight");
+    steps
         .recv_timeout(LIMIT)
         .expect("the drop joined the loader");
 }

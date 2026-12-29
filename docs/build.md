@@ -243,9 +243,8 @@ cargo run --release --example psd_rss_bench -p tarragon-render -- \
 
 PASS means the peak is under 2 GiB (2,048 MiB) and no file fails to render. The
 exit code is 1 on FAIL. The figures come from `/proc/self/status`, so other
-systems print `n/a` and judge on errors alone. Every crate except
-`tarragon-drag` forbids unsafe code, so the bench cannot call a system API for
-the peak.
+systems print `n/a` and judge on errors alone. The render crate forbids unsafe
+code, so the bench cannot call a system API for the peak.
 
 The committed fixtures are small, so a default run is a floor, not the
 answer. For a large PSB, run

@@ -96,7 +96,7 @@ fn run(connection: &Connection, mut queue: EventQueue<State>, mut state: State, 
     };
     tracing::warn!("dragging files out has stopped working: {error}");
     // The window still waits for the end of its drags.
-    state.cancel_all();
+    state.fail_all();
     let on_event = state.release();
     inbox.refuse(&on_event);
 }

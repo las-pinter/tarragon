@@ -6,7 +6,7 @@
 //! the egui font atlas, and the drawings are rasterized here.
 
 mod app;
-mod render;
+pub(in crate::app) mod render;
 #[cfg(test)]
 mod tests;
 

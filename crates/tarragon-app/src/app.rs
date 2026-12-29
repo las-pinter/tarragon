@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Context, TextureHandle, Ui, ViewportCommand};
+use eframe::egui::{Context, RawInput, TextureHandle, Ui, ViewportCommand};
 use tarragon_cache::store::{CacheStore, FULL_EDGE_CAP};
 use tarragon_db::Database;
 use tarragon_db::settings::{SettingKey, SettingValue, Settings, SettingsError, WindowState};
@@ -170,6 +170,8 @@ pub struct App {
     canvas_export: Option<canvases::export::Job>,
     /// The look for a new version and its install.
     updates: updates::Updates,
+    /// The drags of files out of the window.
+    drag_out: drag_out::DragOut,
 }
 
 impl App {
@@ -192,12 +194,7 @@ impl App {
         db.initialize()?;
         let db = Arc::new(db);
         let settings = Settings::new(&db);
-        let mut debug = false;
-        match settings.get(SettingKey::DebugMode) {
-            Ok(SettingValue::Bool(value)) => debug = value,
-            Ok(_) => {}
-            Err(error) => tracing::warn!("cannot read the debug setting: {error}"),
-        }
+        let debug = debug_mode(&settings);
         control.set_debug(debug);
         let (window_state, repaired) = settings.window_state_repaired()?.unwrap_or_default();
         if repaired {
@@ -288,6 +285,7 @@ impl App {
             canvas_export_pending: None,
             canvas_export: None,
             updates: updates::Updates::default(),
+            drag_out: drag_out::DragOut::default(),
         };
         // The tile menu offers the canvases before the Canvases view is
         // opened.
@@ -460,6 +458,18 @@ fn start_thumbs(
     Ok((Thumbs::new(pipeline, results, folder, repaint), cache_root))
 }
 
+/// The debug setting. A failed read logs and gives false.
+fn debug_mode(settings: &Settings<'_>) -> bool {
+    match settings.get(SettingKey::DebugMode) {
+        Ok(SettingValue::Bool(on)) => on,
+        Ok(_) => false,
+        Err(error) => {
+            tracing::warn!("cannot read the debug setting: {error}");
+            false
+        }
+    }
+}
+
 /// The `large_canvas_edge_cap_px` setting. The registry clamps it on read; a
 /// failed read logs and gives the default.
 fn edge_cap_px(db: &Database) -> u32 {
@@ -539,6 +549,10 @@ impl eframe::App for App {
         window::raise_if_requested(ctx, self.guard.as_deref());
     }
 
+    fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
+        self.follow_drags(ctx, input);
+    }
+
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.window_state.maximized = ctx
@@ -593,6 +607,7 @@ impl eframe::App for App {
         let events = self.shell.take_preview_events();
         self.apply_card_events(&ctx, &events);
         self.apply_open_request();
+        self.apply_drag_request(&ctx);
         if tags::apply_preview_events(&mut self.shell, &self.db, events) {
             ctx.request_repaint();
         }
@@ -645,6 +660,7 @@ impl eframe::App for App {
 
     // The argument exists because the eframe `glow` feature is on.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.stop_drags();
         self.save_window_state();
         // The clipboard handle must not outlive the app; on X11 the drop of
         // the last handle offers a copied list to a clipboard manager.
@@ -660,6 +676,7 @@ mod card;
 mod crash;
 #[cfg(test)]
 mod crash_tests;
+mod drag_out;
 #[cfg(test)]
 mod exit_tests;
 #[cfg(test)]

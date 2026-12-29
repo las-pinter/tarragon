@@ -1,8 +1,9 @@
 //! Drags files out of a window into other applications.
 //!
 //! winit 0.30 can receive dropped files but cannot start a drag. This crate
-//! adds the missing half. It is the only workspace crate that may use
-//! `unsafe`, because the window systems hand out raw pointers.
+//! adds the missing half. It holds the `unsafe` code of the workspace, because
+//! the window systems hand out raw pointers. The one exception is the app's
+//! call of [`DragSource::new`].
 //!
 //! Wayland, X11, and Windows are supported. Elsewhere [`DragSource::new`]
 //! returns [`DragError::Unsupported`].
@@ -54,7 +55,7 @@ pub enum DropAction {
 /// A receiver may still read the files of one drag while the next one runs, so
 /// the events of two drags can mix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DragId(u64);
+pub struct DragId(pub u64);
 
 #[cfg(any(target_os = "linux", windows))]
 type OnEvent = Box<dyn Fn(DragId, DragEvent) + Send>;
@@ -63,21 +64,23 @@ type OnEvent = Box<dyn Fn(DragId, DragEvent) + Send>;
 ///
 /// On Wayland and Windows the window does not see the button release that ends
 /// a drag. The first event of a drag tells that the button is up, or that
-/// Escape has ended the drag before that. The one exception is `Cancelled`
-/// because the connection failed, the system refused the drag, or on Windows
-/// another drag still ran: the button may still be down then.
+/// Escape has ended the drag before that. The exceptions are `Failed`, and on
+/// Windows `Cancelled` because another drag still ran: the button may still be
+/// down then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DragEvent {
     /// The user dropped the files on another application. It may take any time
-    /// to read them, for example while it shows a menu. `Finished` or
-    /// `Cancelled` follows.
+    /// to read them, for example while it shows a menu. `Finished`,
+    /// `Cancelled`, or `Failed` follows.
     Dropped,
     /// The other application is done with the files.
     Finished(DropAction),
-    /// Nothing took the files, the user cancelled, the connection failed
-    /// during the drag, the system refused the drag, or on Windows another
-    /// drag still ran.
+    /// Nothing took the files, the user cancelled, or on Windows another drag
+    /// still ran.
     Cancelled,
+    /// The system refused the drag, or the connection failed before the drag
+    /// was over. The log has the reason.
+    Failed,
     /// The drag did not start, because the left button was not down.
     NotPressed,
 }

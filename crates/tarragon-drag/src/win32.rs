@@ -188,9 +188,17 @@ fn drag_next(shared: &Rc<Shared>) {
         return;
     }
     shared.running.set(true);
-    let action = drag(shared, id, &data);
+    let result = drag(shared, id, &data);
     shared.running.set(false);
-    shared.tell(id, action.map_or(DragEvent::Cancelled, DragEvent::Finished));
+    let end = match result {
+        Ok(Some(action)) => DragEvent::Finished(action),
+        Ok(None) => DragEvent::Cancelled,
+        Err(error) => {
+            tracing::warn!(%error, "the drag failed");
+            DragEvent::Failed
+        }
+    };
+    shared.tell(id, end);
 }
 
 /// Returns what the target did, or `None` when nothing took the files.
@@ -198,7 +206,11 @@ fn drag_next(shared: &Rc<Shared>) {
 /// The files stay in place whatever the target answers. A target that answers
 /// "move" may expect the source to delete them, and that could lose a file.
 #[expect(unsafe_code, reason = "a system call")]
-fn drag(shared: &Rc<Shared>, id: DragId, data: &IDataObject) -> Option<DropAction> {
+fn drag(
+    shared: &Rc<Shared>,
+    id: DragId,
+    data: &IDataObject,
+) -> windows::core::Result<Option<DropAction>> {
     let source = ComObject::new(Source::new(Rc::clone(shared), id));
     let effects = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
     // SAFETY: the window and OLE belong to this thread, and both objects live
@@ -210,20 +222,18 @@ fn drag(shared: &Rc<Shared>, id: DragId, data: &IDataObject) -> Option<DropActio
             &source.to_interface::<IDropSource>(),
             effects,
         )
-    }
-    .inspect_err(|error| tracing::warn!(%error, "the drag failed"))
-    .ok()?;
+    }?;
     if effect != DROPEFFECT_NONE {
         source.report_drop();
     }
     if !source.dropped() {
-        return None;
+        return Ok(None);
     }
     // Explorer answers "none" after it has moved the files itself, and names
     // the move in the data object.
-    [effect, data::logical_effect(data)]
+    Ok([effect, data::logical_effect(data)]
         .into_iter()
-        .find_map(action)
+        .find_map(action))
 }
 
 fn action(effect: windows::Win32::System::Ole::DROPEFFECT) -> Option<DropAction> {

@@ -76,7 +76,7 @@ fn run(mut source: Source, inbox: &Inbox) {
         match inbox.take() {
             Some(Command::Start(id, list, image)) => {
                 if let Err(error) = source.start(id, list, image.as_ref()) {
-                    (source.on_event)(id, DragEvent::Cancelled);
+                    (source.on_event)(id, DragEvent::Failed);
                     break error;
                 }
                 continue;
@@ -95,7 +95,7 @@ fn run(mut source: Source, inbox: &Inbox) {
     };
     tracing::warn!("dragging files out has stopped working: {error}");
     // The window still waits for the end of its drags.
-    source.cancel_all();
+    source.fail_all();
     inbox.refuse(&source.on_event);
 }
 
@@ -477,15 +477,15 @@ impl Source {
         Ok(())
     }
 
-    /// Reports the end of every drag after the connection has failed.
-    fn cancel_all(&mut self) {
+    /// Reports every drag as failed, after the connection has failed.
+    fn fail_all(&mut self) {
         for drag in self
             .running
             .take()
             .into_iter()
             .chain(self.dropped.drain(..))
         {
-            (self.on_event)(drag.id, DragEvent::Cancelled);
+            (self.on_event)(drag.id, DragEvent::Failed);
         }
     }
 

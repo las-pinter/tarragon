@@ -653,7 +653,7 @@ fn control_and_shift_ask_the_target_to_link() {
 
 #[test]
 #[ignore = "moves the pointer; run it on Xvfb"]
-fn a_lost_connection_cancels_the_drag() {
+fn a_lost_connection_fails_the_drag() {
     let mut stage = Stage::new();
     stage.drag_to_target(1, "list", None);
     let helper = stage.entered.unwrap();
@@ -663,5 +663,5 @@ fn a_lost_connection_cancels_the_drag() {
     let event = stage.event();
     stage.release();
 
-    assert_eq!(event, (DragId(1), DragEvent::Cancelled));
+    assert_eq!(event, (DragId(1), DragEvent::Failed));
 }

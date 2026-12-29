@@ -112,14 +112,14 @@ impl Inbox {
         (&self.wake).read_exact(&mut [0])
     }
 
-    /// Makes later calls of [`Worker::start`] fail, and cancels the drags that
+    /// Makes later calls of [`Worker::start`] fail, and fails the drags that
     /// were asked for before that, so that no request goes without an event.
     /// Returns when the window drops its end.
     pub(crate) fn refuse(&self, on_event: &OnEvent) {
         self.failed.store(true, Ordering::Relaxed);
         for command in &self.commands {
             match command {
-                Command::Start(id, ..) => on_event(id, DragEvent::Cancelled),
+                Command::Start(id, ..) => on_event(id, DragEvent::Failed),
                 Command::Stop => return,
             }
         }
@@ -143,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_that_waits_while_the_connection_fails_is_cancelled() {
+    fn a_drag_that_waits_while_the_connection_fails_also_fails() {
         let (worker, inbox) = channel().unwrap();
         let (sender, events) = mpsc::channel();
         let on_event: OnEvent = Box::new(move |id, event| sender.send((id, event)).unwrap());
@@ -154,10 +154,10 @@ mod tests {
 
         inbox.refuse(&on_event);
 
-        let cancelled = |id| (DragId(id), DragEvent::Cancelled);
+        let failed = |id| (DragId(id), DragEvent::Failed);
         assert_eq!(
             events.try_iter().collect::<Vec<_>>(),
-            [cancelled(4), cancelled(5)]
+            [failed(4), failed(5)]
         );
     }
 }

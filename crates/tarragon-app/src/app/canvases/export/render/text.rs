@@ -54,6 +54,27 @@ pub(super) fn prepare(scene: &Scene, item: &SceneItem, ctx: &Context) -> Option<
     }
 }
 
+/// Paint `galley` with its top-left corner at `origin`, one point of the
+/// layout to one pixel.
+pub(in crate::app) fn paint_galley(
+    image: &mut RgbaImage,
+    galley: Arc<egui::Galley>,
+    origin: Pos2,
+    ctx: &Context,
+) {
+    #[expect(
+        clippy::redundant_closure_for_method_calls,
+        reason = "the method itself does not fit the lifetimes"
+    )]
+    let atlas = ctx.fonts(|fonts| fonts.image());
+    let text = TextDraw {
+        galley,
+        origin,
+        clip: None,
+    };
+    paint(image, &text, &atlas);
+}
+
 /// Paint one laid-out text block from the font atlas.
 pub(super) fn paint(image: &mut RgbaImage, text: &TextDraw, atlas: &egui::ColorImage) {
     for placed in &text.galley.rows {

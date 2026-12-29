@@ -25,6 +25,8 @@ tarragon-canvas = { path = "crates/tarragon-canvas", version = "0.8.1" }
 tarragon-cache = { path = "crates/tarragon-cache", version = "0.8.1" }
 tarragon-render = { path = "crates/tarragon-render", version = "0.8.1" }
 tarragon-scan = { path = "crates/tarragon-scan", version = "0.8.1" }
+# The app drags files out of its window.
+tarragon-drag = { path = "crates/tarragon-drag", version = "0.8.1" }
 # egui/eframe 0.36.2. One pin, shared by every crate. tarragon-ui uses
 # egui only and never eframe.
 #

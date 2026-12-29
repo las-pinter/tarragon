@@ -24,6 +24,7 @@ tarragon-cache = { workspace = true }
 tarragon-canvas = { workspace = true }
 tarragon-core = { workspace = true }
 tarragon-db = { workspace = true }
+tarragon-drag = { workspace = true }
 tarragon-render = { workspace = true }
 tarragon-scan = { workspace = true }
 tarragon-ui = { workspace = true }
@@ -48,5 +49,14 @@ egui_dock.workspace = true
 log.workspace = true
 rusqlite.workspace = true
 
-[lints]
-workspace = true
+# The start of the drag source needs one `unsafe` call, which the workspace
+# forbids. This crate denies it instead, so each use needs its own `expect`
+# with a reason. Keep the other lints the same as in the workspace manifest.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
+undocumented_unsafe_blocks = "warn"

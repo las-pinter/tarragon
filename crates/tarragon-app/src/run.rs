@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::{sysfonts, window};
 
 /// Run the window with one renderer until it closes.
-fn run_with(renderer: Renderer, app: App) -> eframe::Result<()> {
+fn run_with(renderer: Renderer, mut app: App) -> eframe::Result<()> {
     let options = NativeOptions {
         viewport: window::viewport_for(PRODUCT_NAME, app.maximized()),
         centered: true,
@@ -25,6 +25,7 @@ fn run_with(renderer: Renderer, app: App) -> eframe::Result<()> {
             tarragon_ui::apply_theme(&cc.egui_ctx);
             sysfonts::spawn(&cc.egui_ctx);
             app.install_waker(&cc.egui_ctx);
+            app.connect_drags(cc);
             Ok(Box::new(app))
         }),
     )

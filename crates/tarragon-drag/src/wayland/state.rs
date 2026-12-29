@@ -116,10 +116,10 @@ impl State {
         self.end(stale, DragEvent::Cancelled);
     }
 
-    /// Ends every drag and reports it.
-    pub(super) fn cancel_all(&mut self) {
+    /// Reports every drag as failed, after the connection has failed.
+    pub(super) fn fail_all(&mut self) {
         for drag in self.drags.take_all() {
-            self.end(Some(drag), DragEvent::Cancelled);
+            self.end(Some(drag), DragEvent::Failed);
         }
     }
 

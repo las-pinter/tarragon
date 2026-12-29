@@ -17,10 +17,12 @@ repos:
         always_run: true
       - id: cargo-nextest
         name: cargo nextest run (cargo test when nextest is absent)
-        entry: sh -c 'if cargo nextest --version >/dev/null 2>&1; then cargo nextest run; else cargo test; fi'
+        entry: sh -c 'if cargo nextest --version >/dev/null 2>&1; then cargo nextest run --status-level fail; else cargo test --quiet; fi'
         language: system
         pass_filenames: false
         always_run: true
+        # Shows the test count when the hook passes.
+        verbose: true
       - id: cargo-doc
         name: cargo doc --workspace --no-deps (warnings denied)
         entry: sh -c 'RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps'

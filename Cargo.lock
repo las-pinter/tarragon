@@ -2900,7 +2900,7 @@ dependencies = [
 
 [[package]]
 name = "tarragon-app"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "arboard",
  "crossbeam-channel",
@@ -2936,7 +2936,7 @@ dependencies = [
 
 [[package]]
 name = "tarragon-cache"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "dunce",
  "image",
@@ -2947,7 +2947,7 @@ dependencies = [
 
 [[package]]
 name = "tarragon-canvas"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2957,14 +2957,14 @@ dependencies = [
 
 [[package]]
 name = "tarragon-core"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "tarragon-db"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -2976,7 +2976,7 @@ dependencies = [
 
 [[package]]
 name = "tarragon-drag"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "eframe",
  "raw-window-handle",
@@ -2995,7 +2995,7 @@ dependencies = [
 
 [[package]]
 name = "tarragon-psd"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "flate2",
  "image",
@@ -3005,7 +3005,7 @@ dependencies = [
 
 [[package]]
 name = "tarragon-render"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "flate2",
  "image",
@@ -3019,7 +3019,7 @@ dependencies = [
 
 [[package]]
 name = "tarragon-scan"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "image",
  "notify",
@@ -3030,7 +3030,7 @@ dependencies = [
 
 [[package]]
 name = "tarragon-ui"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "dunce",
  "egui",
@@ -4285,7 +4285,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.8.1"
+version = "0.9.0"
 
 [[package]]
 name = "zerocopy"
